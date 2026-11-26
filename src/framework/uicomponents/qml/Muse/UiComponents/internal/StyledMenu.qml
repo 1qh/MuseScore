@@ -30,38 +30,32 @@ import Muse.UiComponents
 
 MenuView {
     id: root
-
-    property alias model: filteredModel.rawModel
-
-    property int preferredAlign: Qt.AlignRight // Left, HCenter, Right
-    required property bool hasSiblingMenus
-
-    signal handleMenuItem(string itemId)
-    signal openPrevMenu()
-    signal openNextMenu()
-
-    property alias width: content.width
     property alias height: content.height
 
     property string accessibleName: ""
-
-    signal loaded()
-
-    function requestFocus() {
-        if (root.isSearchable) {
-            searchLoader.requestFocus()
-            return
-        }
-        var focused = prv.focusOnSelected()
-        if (!focused) {
-            prv.focusOnFirstEnabled()
-        }
-    }
-
+    required property bool hasSiblingMenus
+    readonly property bool isPlacedAbove: root.popupPosition === PopupPosition.Top
+    readonly property bool isSubMenuOpen: Boolean(root.subMenuLoader) && root.subMenuLoader.isMenuOpened
+    property MenuMetrics menuMetrics: null
     property Component menuMetricsComponent: Component {
-        MenuMetrics{}
+        MenuMetrics {
+        }
     }
+    property alias model: filteredModel.rawModel
+    property int preferredAlign: Qt.AlignRight // Left, HCenter, Right
+    property var subMenuLoader: null
+    property alias width: content.width
 
+    signal handleMenuItem(string itemId)
+    signal loaded
+    signal openNextMenu
+    signal openPrevMenu
+
+    function closeSubMenu() {
+        if (root.isSubMenuOpen) {
+            root.subMenuLoader.close();
+        }
+    }
     function navigateWithSymbolRequested(symbol, requestingMenuModel) {
         // If this menu does not have the focus, pass on to the next open menu.
         if (!content.navigationSection.active) {
@@ -119,75 +113,41 @@ MenuView {
             }
         }
     }
+    function requestFocus() {
+        if (root.isSearchable) {
+            searchLoader.requestFocus();
+            return;
+        }
+        var focused = prv.focusOnSelected();
+        if (!focused) {
+            prv.focusOnFirstEnabled();
+        }
+    }
 
     desiredHeight: {
         const anchorItemHeight = Boolean(root.anchorItem) ? root.anchorItem.height - padding * 2 : Screen.height
         const searchHeight = root.isSearchable ? searchLoader.height : 0
         return Math.min(listView.actualHeight + searchHeight, anchorItemHeight)
     }
-
     desiredWidth: root.menuMetrics?.itemWidth ?? 0
-
-    onAboutToClose: function(closeEvent) {
-        closeSubMenu()
-    }
-
-    function closeSubMenu() {
-        if (root.isSubMenuOpen) {
-            root.subMenuLoader.close()
-        }
-    }
-
-    property var subMenuLoader: null
-    readonly property bool isSubMenuOpen: Boolean(root.subMenuLoader) && root.subMenuLoader.isMenuOpened
-    property MenuMetrics menuMetrics: null
-
-    readonly property bool isPlacedAbove: root.popupPosition === PopupPosition.Top
 
     contentItem: PopupContent {
         id: content
 
         property alias cascadeAlign: root.cascadeAlign
-
-        objectName: "Menu"
-
-        contentWidth: root.contentWidth
-        contentHeight: root.contentHeight
-
-        padding: root.padding
-        margins: 0
-
-        showArrow: root.showArrow
-        popupPosition: root.popupPosition
-        isOpened: root.isOpened
-
-        animationEnabled: false //! NOTE disabled - because trouble with simultaneous opening of submenu
-        closeOnEscape: false
-
-        navigationSection.onNavigationEvent: function(event) {
-            if (event.type === NavigationEvent.Escape) {
-                if (root.isSubMenuOpen) {
-                    root.subMenuLoader.close()
-                } else {
-                    root.close()
-                }
-            }
-        }
-
         property NavigationPanel navigationPanel: NavigationPanel {
-            name: "StyledMenu"
-            section: content.navigationSection
-            direction: NavigationPanel.Vertical
-            order: 1
-
             accessible.name: root.accessibleName
+            direction: NavigationPanel.Vertical
+            name: "StyledMenu"
+            order: 1
+            section: content.navigationSection
 
-            onNavigationEvent: function(event) {
+            onNavigationEvent: function (event) {
                 switch (event.type) {
                 case NavigationEvent.Right:
                     var selectedItem = prv.selectedItem()
                     if (!Boolean(selectedItem) || !selectedItem.hasSubMenu) {
-                       if (root.hasSiblingMenus)  {
+                        if (root.hasSiblingMenus) {
                             root.close(true)
                             root.openNextMenu()
                        }
@@ -214,7 +174,7 @@ MenuView {
 
                     root.close()
 
-                    if(root.hasSiblingMenus) {
+                    if (root.hasSiblingMenus) {
                         root.openPrevMenu()
                     }
                     break
@@ -229,9 +189,16 @@ MenuView {
             }
         }
 
-        onCloseRequested: {
-            root.close()
-        }
+        animationEnabled: false //! NOTE disabled - because trouble with simultaneous opening of submenu
+        closeOnEscape: false
+        contentHeight: root.contentHeight
+        contentWidth: root.contentWidth
+        isOpened: root.isOpened
+        margins: 0
+        objectName: "Menu"
+        padding: root.padding
+        popupPosition: root.popupPosition
+        showArrow: root.showArrow
 
         Component.onCompleted: {
             var menuLoaderComponent = Qt.createComponent("../StyledMenuLoader.qml");
@@ -239,15 +206,15 @@ MenuView {
             root.subMenuLoader.menuAnchorItem = root.anchorItem
             root.subMenuLoader.hasSiblingMenus = root.hasSiblingMenus
 
-            root.subMenuLoader.handleMenuItem.connect(function(itemId) {
+            root.subMenuLoader.handleMenuItem.connect(function (itemId) {
                 root.handleMenuItem(itemId)
             })
 
-            root.subMenuLoader.opened.connect(function(itemId) {
+            root.subMenuLoader.opened.connect(function (itemId) {
                 root.closePolicies = PopupView.NoAutoClose
             })
 
-            root.subMenuLoader.closed.connect(function(force) {
+            root.subMenuLoader.closed.connect(function (force) {
                 root.closePolicies = PopupView.CloseOnPressOutsideParent
 
                 if (force) {
@@ -258,8 +225,7 @@ MenuView {
 
             shortcutOverrideModel.init()
         }
-
-        Keys.onShortcutOverride: function(event) {
+        Keys.onShortcutOverride: function (event) {
             if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return || event.key === Qt.Key_Escape) {
                 event.accepted = false
                 return
@@ -271,52 +237,63 @@ MenuView {
                 event.accepted = false
             }
         }
+        navigationSection.onNavigationEvent: function (event) {
+            if (event.type === NavigationEvent.Escape) {
+                if (root.isSubMenuOpen) {
+                    root.subMenuLoader.close();
+                } else {
+                    root.close();
+                }
+            }
+        }
+        onCloseRequested: {
+            root.close();
+        }
 
         ShortcutOverrideModel {
             id: shortcutOverrideModel
-        }
 
+        }
         Loader {
             id: searchLoader
 
-            active: root.isSearchable
+            signal requestFocus
 
-            width: parent.width
+            active: root.isSearchable
             height: item ? item.implicitHeight : 0
+            width: parent.width
 
             // If the window is placed above then the search goes underneath the list
             y: root.isPlacedAbove ? parent.height - searchLoader.height : 0
 
-            signal requestFocus()
-
             sourceComponent: Column {
-                width: parent.width
-
                 bottomPadding: root.isPlacedAbove ? root.viewMargins : 0
-                topPadding: root.isPlacedAbove ? 0 : root.viewMargins
                 spacing: root.viewMargins
+                topPadding: root.isPlacedAbove ? 0 : root.viewMargins
+                width: parent.width
 
                 SeparatorLine {
                     visible: root.isPlacedAbove
                     width: parent.width
                 }
-
                 SearchField {
                     id: searchField
 
+                    property bool searchNeedsRefocus: false
+
+                    inputField.activeFocusOnPress: true
                     navigation.panel: content.navigationPanel
                     navigation.row: 0
 
-                    inputField.activeFocusOnPress: true
-
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-
-                        leftMargin: root.viewMargins
-                        rightMargin: root.viewMargins
+                    onAccepted: {
+                        if (!root.isSearching) {
+                            return;
+                        }
+                        const index = liteMenuNavigation.firstPickable();
+                        if (index >= 0) {
+                            root.handleMenuItem(filteredModel.entry(filteredModel.entries, index).id);
+                        }
                     }
-
                     onSearchTextChanged: {
                         if (root.isSubMenuOpen) {
                             // This is a failsafe - see onIsSubmenuOpenChanged...
@@ -326,11 +303,13 @@ MenuView {
                         filteredModel.setFilterText(searchField.searchText)
                     }
 
-                    property bool searchNeedsRefocus: false
-
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        leftMargin: root.viewMargins
+                        rightMargin: root.viewMargins
+                    }
                     Connections {
-                        target: root
-
                         function onIsSubMenuOpenChanged() {
                             // The following prevents a crash when typing while a submenu is open
                             if (root.isSubMenuOpen) {
@@ -345,21 +324,23 @@ MenuView {
                                 searchField.searchNeedsRefocus = false
                             }
                         }
-                    }
 
+                        target: root
+                    }
                     Connections {
+                        function onRequestFocus() {
+                            searchField.navigation.requestActive();
+                        }
+
                         target: searchLoader
-                        function onRequestFocus() { searchField.navigation.requestActive() }
                     }
                 }
-
                 SeparatorLine {
                     visible: !root.isPlacedAbove
                     width: parent.width
                 }
             }
         }
-
         StyledListView {
             id: listView
 
@@ -381,7 +362,7 @@ MenuView {
                 }
 
                 var itemHeight = 0
-                for(var child in listView.contentItem.children) {
+                for (let child in listView.contentItem.children) {
                     itemHeight = Math.max(itemHeight, listView.contentItem.children[child].height)
                 }
 
@@ -392,131 +373,81 @@ MenuView {
                 return totalItemsHeight + totalSeparatorsHeight + totalMarginsHeight
             }
 
-            FilteredFlyoutModel {
-                id: filteredModel
-                rawModel: root.model
-            }
-
-            width: parent.width
-            model: filteredModel.filteredModel
-
-            onModelChanged: {
-                root.menuMetrics = root.menuMetricsComponent.createObject(root)
-                root.menuMetrics.calculate(listView.model)
-            }
-
-            // It would be preferable to use a Column for this but, due to the height problems outlined
-            // above, the automatic height calculations do not work as expected...
-            anchors {
-                top: {
-                    if (!root.isSearchable) {
-                        return parent.top
-                    }
-                    return root.isPlacedAbove ? parent.top : searchLoader.bottom
-                }
-
-                bottom: {
-                    if (!root.isSearchable) {
-                        return parent.bottom
-                    }
-                    return root.isPlacedAbove ? searchLoader.top : parent.bottom
-                }
-
-                topMargin: root.viewMargins
-                bottomMargin: root.viewMargins
-            }
-
-            spacing: 0
+            arrowControlsAvailable: !root.isSearching
 
             // TODO: If it's true that the dynamic delegate causes problems with height calculations, then
             // the following logic is also likely to be unreliable [C.M]
             interactive: contentHeight > root.height
-
-            arrowControlsAvailable: !root.isSearching
+            model: filteredModel.filteredModel
             scrollBarPolicy: root.isSearching ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
-
-            QtObject {
-                id: prv
-
-                readonly property int separatorHeight: 1
-
-                function focusOnFirstEnabled() {
-                    for (var i = 0; i < listView.count; ++i) {
-                        var loader = listView.itemAtIndex(i)
-                        if (loader && !loader.isSeparator && loader.item && loader.item.enabled) {
-                            loader.item.navigation.requestActive()
-                            return true
-                        }
-                    }
-
-                    return false
-                }
-
-                function focusOnSelected() {
-                    var item = selectedItem()
-                    if (Boolean(item)) {
-                        item.navigation.requestActive()
-                        return true
-                    }
-
-                    return false
-                }
-
-                function selectedItem() {
-                    for (var i = 0; i < listView.count; ++i) {
-                        var loader = listView.itemAtIndex(i)
-                        if (loader && !loader.isSeparator && loader.item && loader.item.isSelected) {
-                            return loader.item
-                        }
-                    }
-
-                    return null
-                }
-            }
+            spacing: 0
+            width: parent.width
 
             delegate: Loader {
                 id: loader
 
-                required property var model
+                property Component _liteSectionHeader: Component {
+                    id: sectionHeaderComp
+
+                    // A section's title: large, bold and at full contrast, and never a choice
+                    StyledTextLabel {
+                        bottomPadding: 6
+                        color: UiEngine.liteTheme.fontPrimaryColor
+                        font: UiEngine.liteTheme.titleBoldFont
+                        height: implicitHeight + 16
+                        horizontalAlignment: Text.AlignLeft
+                        leftPadding: 12
+                        rightPadding: 12
+                        text: filteredModel.entry(filteredModel.entries, loader.index).title ?? ""
+                        topPadding: 10
+                        verticalAlignment: Text.AlignBottom
+                        width: root.menuMetrics?.itemWidth ?? 0
+                    }
+                }
                 required property int index
-
-                readonly property var modelData: Boolean(root.model.get) ? model.item : model.modelData
                 readonly property bool isSeparator: !(modelData?.title)
+                required property var model
+                readonly property var modelData: Boolean(root.model.get) ? model.item : model.modelData
 
-                sourceComponent: isSeparator ? separatorComp : menuItemComp
+                sourceComponent: Boolean(filteredModel.entry(filteredModel.entries, loader.index).isSectionHeader)
+                                 ? sectionHeaderComp : isSeparator ? separatorComp : menuItemComp
 
                 Component {
                     id: menuItemComp
 
                     StyledMenuItem {
                         id: item
-                        width: root.menuMetrics?.itemWidth ?? 0
 
-                        modelData: loader.modelData
-
+                        iconAndCheckMarkMode: root.menuMetrics?.iconAndCheckMarkMode || StyledMenuItem.None
                         menuAnchorItem: root.anchorItem
-                        parentWindow: root.window
-
+                        modelData: loader.modelData
                         navigation.panel: content.navigationPanel
                         navigation.row: root.isSearchable ? loader.index + 1 : loader.index
+                        padding: root.padding
+                        parentWindow: root.window
+                        reserveSpaceForShortcutsOrSubmenuIndicator: Boolean(root.menuMetrics) ? (
+                                                                                                    root.menuMetrics.hasItemsWithShortcut
+                                                                                                    || root.menuMetrics.hasItemsWithSubmenu) :
+                                                                                                false
+                        subMenuShowed: root.isSubMenuOpen && root.subMenuLoader.parent === item
+                        wideIcon: root.menuMetrics?.hasItemsWithWideIcon || false
+                        width: root.menuMetrics?.itemWidth ?? 0
 
                         navigation.onActiveChanged: {
                             if (item.navigation.active) {
                                 listView.positionViewAtIndex(loader.index, ListView.Contain)
                             }
                         }
+                        onCloseSubMenuRequested: {
+                            root.subMenuLoader.close();
+                        }
+                        onHandleMenuItem: function (itemId) {
+                            // NOTE: reset view state
+                            listView.update();
 
-                        iconAndCheckMarkMode: root.menuMetrics?.iconAndCheckMarkMode || StyledMenuItem.None
-                        wideIcon: root.menuMetrics?.hasItemsWithWideIcon || false
-
-                        reserveSpaceForShortcutsOrSubmenuIndicator: Boolean(root.menuMetrics) ?
-                                                                        (root.menuMetrics.hasItemsWithShortcut || root.menuMetrics.hasItemsWithSubmenu) : false
-
-                        padding: root.padding
-
-                        subMenuShowed: root.isSubMenuOpen && root.subMenuLoader.parent === item
-
-                        onOpenSubMenuRequested: function(byHover) {
+                            root.handleMenuItem(itemId);
+                        }
+                        onOpenSubMenuRequested: function (byHover) {
                             if (!hasSubMenu) {
                                 if (byHover) {
                                     root.subMenuLoader.close()
@@ -535,20 +466,8 @@ MenuView {
                             root.subMenuLoader.parent = item
                             root.subMenuLoader.open(subMenuItems)
                         }
-
-                        onCloseSubMenuRequested: {
-                            root.subMenuLoader.close()
-                        }
-
-                        onHandleMenuItem: function(itemId) {
-                            // NOTE: reset view state
-                            listView.update()
-
-                            root.handleMenuItem(itemId)
-                        }
                     }
                 }
-
                 Component {
                     id: separatorComp
 
@@ -559,6 +478,104 @@ MenuView {
                     }
                 }
             }
+
+            onModelChanged: {
+                root.menuMetrics = root.menuMetricsComponent.createObject(root);
+                root.menuMetrics.calculate(listView.model);
+            }
+
+            FilteredFlyoutModel {
+                id: filteredModel
+
+                rawModel: root.model
+            }
+
+            // It would be preferable to use a Column for this but, due to the height problems outlined
+            // above, the automatic height calculations do not work as expected...
+            anchors {
+                top: {
+                    if (!root.isSearchable) {
+                        return parent.top;
+                    }
+                    return root.isPlacedAbove ? parent.top : searchLoader.bottom;
+                }
+                bottom: {
+                    if (!root.isSearchable) {
+                        return parent.bottom;
+                    }
+                    return root.isPlacedAbove ? searchLoader.top : parent.bottom;
+                }
+                topMargin: root.viewMargins
+                bottomMargin: root.viewMargins
+            }
+            QtObject {
+                id: prv
+
+                readonly property int separatorHeight: 1
+
+                function focusOnFirstEnabled() {
+                    for (let i = 0; i < listView.count; ++i) {
+                        let loader = listView.itemAtIndex(i);
+                        if (loader && !loader.isSeparator && loader.item && loader.item.enabled) {
+                            loader.item.navigation.requestActive();
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+                function focusOnSelected() {
+                    var item = selectedItem();
+                    if (Boolean(item)) {
+                        item.navigation.requestActive();
+                        return true;
+                    }
+
+                    return false;
+                }
+                function selectedItem() {
+                    for (let i = 0; i < listView.count; ++i) {
+                        let loader = listView.itemAtIndex(i);
+                        if (loader && !loader.isSeparator && loader.item && loader.item.isSelected) {
+                            return loader.item;
+                        }
+                    }
+
+                    return null;
+                }
+            }
         }
+        QtObject {
+            id: liteMenuNavigation
+
+            function firstPickable(): int {
+                for (let i = 0; i < filteredModel.entries.length; ++i) {
+                    const item = filteredModel.entry(filteredModel.entries, i);
+                    if (item.title && item.enabled !== false && item.subitemCount === 0 && item.id) {
+                        return i;
+                    }
+                }
+                return -1;
+            }
+            function scrollToCurrent(): void {
+                for (let i = 0; i < filteredModel.entries.length; ++i) {
+                    if (filteredModel.entry(filteredModel.entries, i).scrollTo) {
+                        listView.positionViewAtIndex(i, ListView.Center);
+                        return;
+                    }
+                }
+            }
+        }
+        Connections {
+            function onRequestFocus(): void {
+                Qt.callLater(liteMenuNavigation.scrollToCurrent);
+            }
+
+            target: searchLoader
+        }
+    }
+
+    onAboutToClose: function (closeEvent) {
+        closeSubMenu();
     }
 }

@@ -20,7 +20,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <QMessageLogContext>
+#include <QQuickItem>
+#include "ui/iuiconfiguration.h"
+#include <QDebug>
 #include "windowview.h"
+#include "ui/qml/Muse/Ui/navigationcontrol.h"
 
 #include <QQmlEngine>
 #include <QQuickView>
@@ -37,6 +42,26 @@ using namespace muse::uicomponents;
 WindowView::WindowView(QQuickItem* parent)
     : QObject(parent), Contextable(muse::iocCtxForQmlObject(this))
 {
+    connect(this, &WindowView::navigationParentControlChanged, this, &WindowView::navigationParentQmlChanged);
+}
+
+auto WindowView::navigationParentQml() const -> muse::ui::NavigationControl*
+{
+    auto* control = dynamic_cast<muse::ui::NavigationControl*>(m_navigationParentControl);
+    if (m_navigationParentControl != nullptr && control == nullptr) {
+        qFatal() << "Popup parent must use NavigationControl";
+        std::abort();
+    }
+    return control;
+}
+
+void WindowView::setShown(bool shown)
+{
+    if (shown) {
+        open();
+    } else {
+        close();
+    }
 }
 
 void WindowView::componentComplete()

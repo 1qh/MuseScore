@@ -29,4 +29,6 @@ set(MODULE_TEST_LINK
     muse_uicomponents_qml
     )
 
+list(APPEND MODULE_TEST_DEF MUSE_TEST_REGISTER=1)
+list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/filteredflyoutmodel_tests.cpp)
 include(SetupGTest)

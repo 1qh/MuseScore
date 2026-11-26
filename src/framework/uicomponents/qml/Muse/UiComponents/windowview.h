@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <QObject>
+#include <QtCore>
 #include <qqmlintegration.h>
 
 #include <QQmlParserStatus>
@@ -36,13 +38,17 @@
 #include "ui/iuiconfiguration.h"
 
 Q_MOC_INCLUDE(< QWindow >)
+Q_MOC_INCLUDE("ui/qml/Muse/Ui/navigationcontrol.h")
 
 class QQmlEngine;
+class QQuickItem;
 class QQuickCloseEvent;
 class QQuickView;
 
 namespace muse::ui {
+class IUiConfiguration;
 class INavigationControl;
+class NavigationControl;
 }
 
 namespace muse::uicomponents {
@@ -62,8 +68,10 @@ class WindowView : public QObject, public QQmlParserStatus, public Contextable, 
 
     Q_PROPERTY(QWindow * window READ window NOTIFY windowChanged)
     Q_PROPERTY(QWindow * parentWindow READ parentWindow WRITE setParentWindow NOTIFY parentWindowChanged FINAL)
+    Q_PROPERTY(muse::ui::NavigationControl * navigationParentControl READ navigationParentQml NOTIFY navigationParentQmlChanged FINAL)
 
     Q_PROPERTY(bool isOpened READ isOpened NOTIFY isOpenedChanged)
+    Q_PROPERTY(bool shown READ isOpened WRITE setShown NOTIFY isOpenedChanged FINAL)
     Q_PROPERTY(OpenPolicies openPolicies READ openPolicies WRITE setOpenPolicies NOTIFY openPoliciesChanged)
 
     Q_PROPERTY(bool isContentReady READ isContentReady WRITE setIsContentReady NOTIFY isContentReadyChanged)
@@ -124,8 +132,10 @@ public:
     FocusPolicies focusPolicies() const;
 
     ui::INavigationControl* navigationParentControl() const;
+    [[nodiscard]] auto navigationParentQml() const -> muse::ui::NavigationControl*;
 
     bool isOpened() const;
+    void setShown(bool shown);
 
     bool isContentReady() const;
     void setIsContentReady(bool ready);
@@ -145,6 +155,7 @@ public slots:
     void setFocusPolicies(const muse::uicomponents::WindowView::FocusPolicies& policies);
 
 signals:
+    void navigationParentQmlChanged();
     void parentItemChanged();
     void contentItemChanged();
     void contentWidthChanged();

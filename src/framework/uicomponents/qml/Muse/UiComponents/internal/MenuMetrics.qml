@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import QtQml 2.15
+import QtQuick
 
 import Muse.Ui
 import Muse.UiComponents
@@ -27,6 +28,15 @@ import Muse.UiComponents
 QtObject {
     id: root
 
+    property TextMetrics _headerMetrics: TextMetrics {
+        id: headerMetrics
+
+        font: UiEngine.liteTheme.titleBoldFont
+    }
+    property FilteredFlyoutModel _modelValues: FilteredFlyoutModel {
+        id: modelValues
+    }
+    readonly property int _sectionHeaderPadding: 24
     property bool hasItemsWithIconAndCheckable: false
     property bool hasItemsWithIconOrCheckable: false
     property bool hasItemsWithSubmenu: false
@@ -49,7 +59,9 @@ QtObject {
         return StyledMenuItem.None
     }
 
+
     function calculate(model) {
+        modelValues.rawModel = model;
         root.hasItemsWithIconAndCheckable = false
         root.hasItemsWithIconOrCheckable = false
         root.hasItemsWithSubmenu = false
@@ -88,12 +100,24 @@ QtObject {
         let leftWidth = 0
         let rightWidth = 0
 
+        let headerWidth = 0;
+
         for (let j = 0; j < model.length; j++) {
-            testItem.modelData = Boolean(model.get) ? model.get(j).item : model[j]
+            const entry = modelValues.entry(modelValues.entries, j);
+
+            // A section header is drawn in the title font, so its full title sets a width of its own
+            if (Boolean(entry) && entry.isSectionHeader) {
+                headerMetrics.text = entry.title;
+                headerWidth = Math.max(headerWidth, Math.ceil(headerMetrics.advanceWidth) + root._sectionHeaderPadding);
+                continue;
+            }
+
+            testItem.modelData = entry;
             leftWidth = Math.max(leftWidth, testItem.calculatedLeftPartWidth())
             rightWidth = Math.max(rightWidth, testItem.calculatedRightPartWidth())
         }
 
+        leftWidth = Math.max(leftWidth, headerWidth - rightWidth);
         root.itemLeftPartWidth = leftWidth
         root.itemRightPartWidth = rightWidth
     }

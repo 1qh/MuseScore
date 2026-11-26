@@ -35,6 +35,10 @@
 
 #include "log.h"
 
+#ifdef MUSE_TEST_REGISTER
+#include "testregistry.h"
+#endif
+
 GTEST_API_ int main(int argc, char** argv)
 {
     QGuiApplication app(argc, argv);
@@ -77,6 +81,10 @@ GTEST_API_ int main(int argc, char** argv)
 
     muse::testing::Environment::setup();
 
+#ifdef MUSE_TEST_REGISTER
+    muse::testregistry::registerTests();
+#endif
+
     testing::InitGoogleMock(&argc, argv);
 
     GTEST_FLAG_SET(death_test_style, "threadsafe");
@@ -84,6 +92,10 @@ GTEST_API_ int main(int argc, char** argv)
     PROFILER_CLEAR;
 
     int code = RUN_ALL_TESTS();
+
+#ifdef MUSE_TEST_REGISTER
+    muse::testregistry::requireProcessCheckConsumed();
+#endif
 
     muse::testing::Environment::deinit();
 

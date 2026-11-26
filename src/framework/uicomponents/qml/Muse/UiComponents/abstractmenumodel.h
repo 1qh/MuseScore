@@ -21,17 +21,33 @@
  */
 #pragma once
 
+#include <QString>
+#include <QObject>
+#include <QtCore>
 #include <qqmlintegration.h>
 
 #include <QAbstractListModel>
 
+#include <QSet>
+#include <map>
+
+#include "actions/actiontypes.h"
 #include "async/asyncable.h"
 #include "menuitem.h"
+#include "types/translatablestring.h"
 
 #include "modularity/ioc.h"
 #include "ui/iuiactionsregister.h"
 #include "shortcuts/ishortcutsregister.h"
 #include "actions/iactionsdispatcher.h"
+
+QT_BEGIN_NAMESPACE
+class QChar;
+QT_END_NAMESPACE
+
+namespace muse::ui {
+struct UiActionState;
+}
 
 namespace muse::uicomponents {
 class AbstractMenuModel : public QAbstractListModel, public muse::Contextable, public async::Asyncable
@@ -62,12 +78,18 @@ public:
 
     Q_INVOKABLE virtual void handleMenuItem(const QString& itemId);
     Q_INVOKABLE QVariantMap get(int index);
+#ifdef Q_MOC_RUN
+    Q_INVOKABLE virtual bool menuItemMatchesSymbol(MenuItem* menuItem, const QChar& symbol) final;
+#else
+    Q_INVOKABLE virtual auto menuItemMatchesSymbol(MenuItem* menuItem, const QChar& symbol) -> bool final;
+#endif
 
 signals:
     void itemsChanged();
     void itemChanged(muse::uicomponents::MenuItem* item);
 
 protected:
+    static auto menuItemId(const MenuItemList& items, const QSet<int>& activatePossibleKeys) -> QString;
     enum Roles {
         ItemRole,
 

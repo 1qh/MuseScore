@@ -18,7 +18,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 muse_create_qml_module(muse_uicomponents_qml ALIAS muse::uicomponents_qml FOR muse_uicomponents)
+target_link_libraries(muse_uicomponents_qml PRIVATE Qt6::GuiPrivate muse_ui_qml)
 
 qt_add_qml_module(muse_uicomponents_qml
     URI Muse.UiComponents

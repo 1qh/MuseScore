@@ -22,10 +22,20 @@
 
 #pragma once
 
+#include <QMetaObject>
+#include <QVariantMap>
+#include <QList>
+#include <QVariantList>
+#include <QtCore>
 #include <QObject>
+#include <QVariant>
 #include <qqmlintegration.h>
+#include <vector>
+
+Q_MOC_INCLUDE("uicomponents/qml/Muse/UiComponents/menuitem.h")
 
 namespace muse::uicomponents {
+class MenuItem;
 class FilteredFlyoutModel : public QObject
 {
     Q_OBJECT
@@ -33,6 +43,8 @@ class FilteredFlyoutModel : public QObject
 
     Q_PROPERTY(QVariant rawModel READ rawModel WRITE setRawModel NOTIFY modelChanged)
     Q_PROPERTY(QVariant filteredModel READ filteredModel NOTIFY modelChanged)
+    Q_PROPERTY(QVariantList entries READ entries NOTIFY modelChanged FINAL)
+    Q_PROPERTY(QList<QVariantMap> entryMaps READ entryMaps NOTIFY modelChanged FINAL)
 
 public:
     explicit FilteredFlyoutModel(QObject* parent = nullptr);
@@ -41,6 +53,15 @@ public:
     void setRawModel(const QVariant& model);
 
     QVariant filteredModel() const;
+    [[nodiscard]] auto entries() const -> QVariantList;
+    [[nodiscard]] auto entryMaps() const -> QList<QVariantMap>;
+#ifdef Q_MOC_RUN
+    Q_INVOKABLE virtual QVariantMap entry(const QVariantList& rows, int index) const final;
+    Q_INVOKABLE virtual MenuItem* menuItem(const QVariantList& rows, int index) const final;
+#else
+    [[nodiscard]] Q_INVOKABLE virtual auto entry(const QVariantList& rows, int index) const -> QVariantMap final;
+    [[nodiscard]] Q_INVOKABLE virtual auto menuItem(const QVariantList& rows, int index) const -> MenuItem* final;
+#endif
 
     Q_INVOKABLE void setFilterText(const QString& filterText);
 
@@ -48,6 +69,13 @@ signals:
     void modelChanged();
 
 private:
+    static auto rowAt(const QVariantList& rows, int index) -> QVariant;
+    void updateFilteredModel();
+    void observeModel();
+    void sourceModelChanged();
+
+    static constexpr auto m_sectionFilterCaseSensitivity = Qt::CaseInsensitive;
+    std::vector<QMetaObject::Connection> m_modelConnections;
     QString m_filterText;
 
     QVariant m_rawModel;

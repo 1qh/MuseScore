@@ -23,6 +23,7 @@
 #pragma once
 
 #include <QObject>
+#include <QVariantMap>
 #include <memory>
 
 #include <qqmlintegration.h>
@@ -43,6 +44,22 @@
 #include "../iuiengine.h"
 
 namespace muse::ui {
+class QmlNetworkAccessManagerFactory;
+}
+namespace muse::api {
+class ThemeApi;
+}
+
+namespace muse::languages {
+class ILanguagesService;
+}
+
+namespace muse::ui {
+class IUiConfiguration;
+class QmlApi;
+class QmlDataFormatter;
+class QmlToolTip;
+class QmlTranslation;
 class UiEngine : public QObject, public IUiEngine, public Contextable
 {
     Q_OBJECT
@@ -51,6 +68,10 @@ class UiEngine : public QObject, public IUiEngine, public Contextable
     QML_UNCREATABLE("Must be created in C++ only");
 
     Q_PROPERTY(api::ThemeApi * theme READ theme NOTIFY themeChanged)
+    Q_PROPERTY(QVariantMap liteTheme READ liteTheme NOTIFY liteThemeChanged FINAL)
+    Q_PROPERTY(QVariantMap liteIcons READ liteIcons CONSTANT FINAL)
+    Q_PROPERTY(bool liteIsMacOS READ liteIsMacOS CONSTANT FINAL)
+    Q_PROPERTY(QQuickItem * liteRootItem READ rootItem WRITE setRootItem NOTIFY rootItemChanged FINAL)
     Q_PROPERTY(QmlToolTip * tooltip READ tooltip CONSTANT)
     Q_PROPERTY(QmlDataFormatter * df READ df CONSTANT)
 
@@ -66,6 +87,9 @@ class UiEngine : public QObject, public IUiEngine, public Contextable
     GlobalInject<ui::IUiConfiguration> configuration;
 
 public:
+    [[nodiscard]] auto liteTheme() const -> QVariantMap;
+    [[nodiscard]] static auto liteIcons() -> QVariantMap;
+    [[nodiscard]] static auto liteIsMacOS() -> bool;
     UiEngine(const modularity::ContextPtr& iocCtx);
     ~UiEngine() override;
 
@@ -109,6 +133,7 @@ public slots:
     void setRootItem(QQuickItem* rootItem);
 
 signals:
+    void liteThemeChanged();
     void themeChanged(api::ThemeApi* theme);
     void rootItemChanged(QQuickItem* rootItem);
 

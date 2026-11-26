@@ -21,7 +21,22 @@
  */
 #include "abstractmenumodel.h"
 
+#include <QKeyCombination>
+#include <QKeyEvent>
+#include <QChar>
+#include <QList>
+#include <QDebug>
+#include <QMessageLogContext>
+#include <QSet>
+#include <vector>
+#include <private/qkeymapper_p.h>
+
+#include "global/containers.h"
+
 #include "types/translatablestring.h"
+#include "types/mnemonicstring.h"
+#include "ui/uiaction.h"
+#include "menuitem.h"
 
 #include "log.h"
 
@@ -30,6 +45,51 @@ using namespace muse::ui;
 using namespace muse::actions;
 
 const int AbstractMenuModel::INVALID_ITEM_INDEX = -1;
+
+namespace {
+auto mnemonicKeyCombinations(const MenuItem& menuItem) -> std::vector<QKeyCombination>
+{
+    const QString title = menuItem.action().title.qTranslatedWithMnemonicAmpersand();
+    const auto marker = title.indexOf('&');
+    if (marker < 0 || marker + 1 >= title.size()) {
+        return {};
+    }
+    const QKeyEvent mnemonic(QKeyEvent::KeyRelease, Qt::Key_unknown, Qt::AltModifier, title.at(marker + 1).toUpper());
+    const auto keys = QKeyMapper::possibleKeys(&mnemonic);
+    return { keys.cbegin(), keys.cend() };
+}
+}
+
+auto AbstractMenuModel::menuItemMatchesSymbol(MenuItem* menuItem, const QChar& symbol) -> bool
+{
+    if (menuItem == nullptr) {
+        qFatal() << "Mnemonic matching requires a menu item";
+        std::abort();
+    }
+    const QKeyEvent requested(QKeyEvent::KeyRelease, Qt::Key_unknown, Qt::AltModifier, symbol.toUpper());
+    const auto keys = QKeyMapper::possibleKeys(&requested);
+    const auto candidates = mnemonicKeyCombinations(*menuItem);
+    return muse::contains_if(candidates, [&keys](const QKeyCombination& candidate) -> bool {
+        return keys.contains(candidate);
+    });
+}
+
+auto AbstractMenuModel::menuItemId(const MenuItemList& items, const QSet<int>& activatePossibleKeys) -> QString
+{
+    for (const auto* item : items) {
+        if (item == nullptr) {
+            qFatal() << "Mnemonic lookup requires a menu item";
+            std::abort();
+        }
+        const auto candidates = mnemonicKeyCombinations(*item);
+        if (muse::contains_if(candidates, [&activatePossibleKeys](const QKeyCombination& key) -> bool {
+            return activatePossibleKeys.find(key.toCombined()) != activatePossibleKeys.cend();
+        })) {
+            return item->id();
+        }
+    }
+    return {};
+}
 
 AbstractMenuModel::AbstractMenuModel(QObject* parent)
     : QAbstractListModel(parent), muse::Contextable(muse::iocCtxForQmlObject(this))

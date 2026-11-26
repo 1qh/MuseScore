@@ -20,7 +20,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "languages/ilanguagesservice.h"
+#include <QtSystemDetection>
+#include <QMetaObject>
+#include <QVariant>
+#include <QString>
+#include <QMap>
+#include "api/themeapi.h"
 #include "uiengine.h"
+#include <QMetaEnum>
+#include <QMetaProperty>
+#include "ui/view/iconcodes.h"
 
 #include <QApplication>
 #include <QQmlApplicationEngine>
@@ -53,6 +63,7 @@ UiEngine::UiEngine(const modularity::ContextPtr& iocCtx)
     //! Inside the theme, QApplication::setStyle(this) is calling and the QStyleSheetStyle becomes as parent.
     //! So, the UiTheme will be deleted when will deleted the application (as a child of QStyleSheetStyle).
     m_theme = new api::ThemeApi(m_apiEngine);
+    connect(m_theme, &api::ThemeApi::themeChanged, this, &UiEngine::liteThemeChanged);
 }
 
 UiEngine::~UiEngine()
@@ -166,6 +177,36 @@ QmlApi* UiEngine::api() const
 muse::api::ThemeApi* UiEngine::theme() const
 {
     return m_theme;
+}
+
+auto UiEngine::liteTheme() const -> QMap<QString, QVariant>
+{
+    QMap<QString, QVariant> themeProperties;
+    const QMetaObject& metadata = api::ThemeApi::staticMetaObject;
+    for (int index = metadata.propertyOffset(); index < metadata.propertyCount(); ++index) {
+        const QMetaProperty property = metadata.property(index);
+        themeProperties.insert(QString::fromUtf8(property.name()), property.read(m_theme));
+    }
+    return themeProperties;
+}
+
+auto UiEngine::liteIcons() -> QMap<QString, QVariant>
+{
+    QMap<QString, QVariant> iconCodes;
+    const QMetaEnum metadata = QMetaEnum::fromType<IconCode::Code>();
+    for (int index = 0; index < metadata.keyCount(); ++index) {
+        iconCodes.insert(QString::fromUtf8(metadata.key(index)), metadata.value(index));
+    }
+    return iconCodes;
+}
+
+auto UiEngine::liteIsMacOS() -> bool
+{
+#ifdef Q_OS_MACOS
+    return true;
+#else
+    return false;
+#endif
 }
 
 QmlToolTip* UiEngine::tooltip() const

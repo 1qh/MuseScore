@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include "types/string.h"
+#include <QVariantList>
 #include <map>
 #include <optional>
 
@@ -37,6 +39,7 @@
 #include "midi/miditypes.h"
 
 #include "abstractaudioresourceitem.h"
+
 
 namespace mu::playback {
 class InputResourceItem : public AbstractAudioResourceItem
@@ -73,7 +76,7 @@ private:
 
     QVariantMap buildMuseMenuItem(const ResourceByVendorMap& resourcesByVendor) const;
     QVariantMap buildVstMenuItem(const ResourceByVendorMap& resourcesByVendor) const;
-    QVariantMap buildSoundFontsMenuItem(const ResourceByVendorMap& resourcesByVendor) const;
+    auto buildSoundFontItems(const ResourceByVendorMap& resourcesByVendor) const -> QVariantList;
     QVariantMap buildMsBasicMenuItem(const muse::audio::AudioResourceMetaList& availableResources, bool isCurrentSoundFont,
                                      const std::optional<muse::midi::Program>& currentPreset) const;
     QVariantMap buildSoundFontMenuItem(const muse::String& soundFont, const muse::audio::AudioResourceMetaList& availableResources,
