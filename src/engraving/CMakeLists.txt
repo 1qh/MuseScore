@@ -20,6 +20,9 @@
 
 muse_create_module(engraving)
 
+find_package(Boost REQUIRED CONFIG)
+target_link_libraries(engraving PRIVATE Boost::headers)
+
 # TODO: convert to target-based variant of qt_add_resources
 # (Not easy because of heavy use of aliases, which is much more cumbersome
 # in CMake than in .qrc files)
