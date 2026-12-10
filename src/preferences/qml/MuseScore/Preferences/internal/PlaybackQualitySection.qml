@@ -27,21 +27,19 @@ import Muse.UiComponents
 BaseSection {
     id: root
 
-    title: qsTrc("preferences", "Playback quality")
-
     property alias useSoundFontLowPassFilter: useSoundFontLowPassFilterCheckBox.checked
 
     signal useSoundFontLowPassFilterChangeRequested(bool use)
 
+    title: qsTranslate("preferences", "Playback quality")
+
     CheckBox {
         id: useSoundFontLowPassFilterCheckBox
 
-        width: parent.width
-
-        text: qsTrc("preferences", "Use warmer instrument sound (MS Basic/SoundFont only)")
-
         navigation.name: "UseSoundFontLowPassFilterCheckBox"
         navigation.panel: root.navigation
+        text: qsTranslate("preferences", "Use warmer instrument sound (SoundFont only)")
+        width: parent.width
 
         onClicked: {
             root.useSoundFontLowPassFilterChangeRequested(!checked)
