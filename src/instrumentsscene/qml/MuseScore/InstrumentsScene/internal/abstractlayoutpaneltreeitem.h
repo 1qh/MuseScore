@@ -50,6 +50,10 @@ struct MoveParams {
 class AbstractLayoutPanelTreeItem : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool liteIsSelectable READ isSelectable CONSTANT FINAL)
+    Q_PROPERTY(bool liteIsSelected READ isSelected NOTIFY isSelectedChanged FINAL)
+    Q_PROPERTY(bool liteIsVisible READ isVisible NOTIFY isVisibleChanged FINAL)
+    Q_PROPERTY(int liteType READ typeInt CONSTANT FINAL)
 
     Q_PROPERTY(QString id READ idStr CONSTANT)
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)

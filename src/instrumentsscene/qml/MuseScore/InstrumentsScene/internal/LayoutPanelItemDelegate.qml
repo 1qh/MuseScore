@@ -33,33 +33,82 @@ import MuseScore.InstrumentsScene
 FocusableControl {
     id: root
 
-    required property AbstractLayoutPanelTreeItem item
-    required property LegacyTreeView treeView
-    required property var modelIndex
     required property int depth
-    required property bool isExpanded
     property string filterKey
-
-    readonly property int type: item ? item.type : LayoutPanelItemType.UNDEFINED
-    readonly property bool isSelected: item && item.isSelected
-    readonly property bool isSelectable: item && item.isSelectable
     readonly property bool isExpandable: item && item.isExpandable
+    required property bool isExpanded
+    property alias isPopupOpened: popupLoader.isPopupOpened
+    readonly property bool isSelectable: item && item.isSelectable
+    readonly property bool isSelected: item && item.isSelected
+    required property var modelIndex
     readonly property bool settingsAvailable: item && item.settingsAvailable
     readonly property bool settingsEnabled: item && item.settingsEnabled
-
     property int sideMargin: 0
-
-    property alias isPopupOpened: popupLoader.isPopupOpened
-
-    signal clicked(var mouse)
-    signal doubleClicked(var mouse)
-    signal removeSelectionRequested()
+    required property AbstractLayoutPanelTreeItem item
+    required property LegacyTreeView treeView
+    readonly property int type: item ? item.type : LayoutPanelItemType.UNDEFINED
 
     signal changeVisibilityOfSelectedRowsRequested(bool visible)
     signal changeVisibilityRequested(var modelIndex, bool visible)
+    signal clicked(var mouse)
+    signal doubleClicked(var mouse)
+    signal dragStarted
+    signal dropped
+    signal removeSelectionRequested
 
-    signal dragStarted()
-    signal dropped()
+    Drag.active: prv.dragged && root.isSelectable
+    Drag.hotSpot.x: width / 2
+    Drag.hotSpot.y: height / 2
+    Drag.keys: [root.filterKey]
+    Drag.source: root
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+
+
+
+    height: parent ? parent.height : implicitHeight
+    implicitHeight: 38
+    implicitWidth: 248
+    mouseArea.drag.axis: Drag.YAxis
+    mouseArea.drag.target: root
+    mouseArea.enabled: root.isSelectable
+    mouseArea.hoverEnabled: root.visible
+    mouseArea.preventStealing: true
+    mouseArea.propagateComposedEvents: true
+    navigation.accessible.name: visibilityControls.title
+    navigation.accessible.role: MUAccessible.ListItem
+    navigation.column: 0
+    navigation.name: "LayoutPanelItemDelegate"
+    width: parent ? parent.width : implicitWidth
+
+
+    Keys.onShortcutOverride: function (event) {
+        switch (event.key) {
+        case Qt.Key_Backspace:
+        case Qt.Key_Delete:
+            event.accepted = true;
+            root.removeSelectionRequested();
+            break;
+        default:
+            break;
+        }
+    }
+    mouseArea.onClicked: function (mouse) {
+        root.clicked(mouse);
+    }
+    mouseArea.onDoubleClicked: function (mouse) {
+        root.doubleClicked(mouse);
+    }
+    onNavigationTriggered: {
+        root.clicked(null);
+    }
+    onVisibleChanged: {
+        if (visible) {
+            opacity = 1.0;
+        } else {
+            opacity = 0.0;
+        }
+    }
 
     QtObject {
         id: prv
@@ -77,54 +126,6 @@ FocusableControl {
             }
         }
     }
-
-    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
-
-    height: parent ? parent.height : implicitHeight
-    width: parent ? parent.width : implicitWidth
-
-    implicitHeight: 38
-    implicitWidth: 248
-
-    Drag.keys: [ root.filterKey ]
-    Drag.active: prv.dragged && root.isSelectable
-    Drag.source: root
-    Drag.hotSpot.x: width / 2
-    Drag.hotSpot.y: height / 2
-
-    navigation.name: "LayoutPanelItemDelegate"
-    navigation.column: 0
-
-    navigation.accessible.role: MUAccessible.ListItem
-    navigation.accessible.name: visibilityControls.title
-
-    onNavigationTriggered: { root.clicked(null) }
-
-    mouseArea.preventStealing: true
-    mouseArea.propagateComposedEvents: true
-
-    mouseArea.hoverEnabled: root.visible
-
-    mouseArea.onClicked: function(mouse) { root.clicked(mouse) }
-    mouseArea.onDoubleClicked: function(mouse) { root.doubleClicked(mouse) }
-    mouseArea.enabled: root.isSelectable
-
-    mouseArea.drag.target: root
-    mouseArea.drag.axis: Drag.YAxis
-
-    Keys.onShortcutOverride: function(event) {
-        switch (event.key) {
-        case Qt.Key_Backspace:
-        case Qt.Key_Delete:
-            event.accepted = true
-            root.removeSelectionRequested()
-            break
-        default:
-            break
-        }
-    }
-
     StyledRectangularShadow {
         id: shadow
 
@@ -132,13 +133,17 @@ FocusableControl {
         visible: false
         z: -1
     }
-
     Loader {
         id: popupLoader
 
-        readonly property StyledPopupView openedPopup: popupLoader.item as StyledPopupView
         readonly property bool isPopupOpened: Boolean(openedPopup) && openedPopup.isOpened
+        readonly property StyledPopupView openedPopup: popupLoader.item as StyledPopupView
 
+        function closeOpenedPopup() {
+            if (isPopupOpened) {
+                openedPopup.close();
+            }
+        }
         function openPopup(comp: Component, btn: FlatButton, item) {
             popupLoader.sourceComponent = comp
             if (!openedPopup) {
@@ -150,20 +155,13 @@ FocusableControl {
 
             openedPopup.load(item)
 
-            openedPopup.closed.connect(function() {
+            openedPopup.closed.connect(function () {
                 sourceComponent = null
             })
 
             openedPopup.open()
         }
-
-        function closeOpenedPopup() {
-            if (isPopupOpened) {
-                openedPopup.close()
-            }
-        }
     }
-
     Component {
         id: instrumentSettingsComp
 
@@ -178,74 +176,72 @@ FocusableControl {
                 // inside the signal handler in the popup.
                 Qt.callLater((root.item as PartTreeItem).replaceInstrument)
             }
-
             onResetAllFormattingRequested: {
                 // Same as above
                 Qt.callLater((root.item as PartTreeItem).resetAllFormatting)
             }
         }
     }
-
     Component {
         id: staffSettingsComp
 
-        StaffSettingsPopup {}
+        StaffSettingsPopup {
+        }
     }
-
     Component {
         id: systemObjectsLayerSettingsComp
 
-        SystemObjectsLayerSettingsPopup {}
+        SystemObjectsLayerSettingsPopup {
+        }
     }
-
     VisibilityControls {
         id: visibilityControls
 
         anchors.fill: parent
         anchors.leftMargin: root.sideMargin
         anchors.rightMargin: root.sideMargin
-
-        navigationPanel: root.navigation.panel
-        navigationRow: root.navigation.row
-
-        title: root.item ? root.item.title : ""
-        isRootControl: Boolean(root.item) && root.type === LayoutPanelItemType.PART
-
-        useVisibilityButton: root.type !== LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
-        isVisible: Boolean(root.item) && root.item.isVisible
-        onVisibilityButtonClicked: function(isVisible) {
-            if (root.isSelected) {
-                root.changeVisibilityOfSelectedRowsRequested(!isVisible)
-            } else {
-                root.changeVisibilityRequested(root.modelIndex, !isVisible)
-            }
-        }
-
-        showDashIcon: root.type === LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
-
+        expandableDepth: root.depth
         isExpandable: root.isExpandable
         isExpanded: root.isExpanded
-        expandableDepth: root.depth
-        onExpandButtonClicked: function(expand) {
+        isRootControl: Boolean(root.item) && root.type === LayoutPanelItemType.PART
+        isVisible: Boolean(root.item) && root.item.isVisible
+        navigationPanel: root.navigation.panel
+        navigationRow: root.navigation.row
+        showDashIcon: root.type === LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
+        title: root.item ? root.item.title : ""
+        useVisibilityButton: root.type !== LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
+
+        onExpandButtonClicked: function (expand) {
             if (expand) {
-                root.treeView.expand(root.modelIndex)
+                root.treeView.expand(root.modelIndex);
             } else {
-                root.treeView.collapse(root.modelIndex)
+                root.treeView.collapse(root.modelIndex);
+            }
+        }
+        onVisibilityButtonClicked: function (isVisible) {
+            if (root.isSelected) {
+                root.changeVisibilityOfSelectedRowsRequested(!isVisible);
+            } else {
+                root.changeVisibilityRequested(root.modelIndex, !isVisible);
             }
         }
 
         FlatButton {
             id: settingsButton
-
             visible: root.settingsAvailable
-            enabled: root.visible && root.settingsEnabled
 
+            enabled: root.visible && root.settingsEnabled
             objectName: "SettingsBtn"
             navigation.panel: visibilityControls.navigationPanel
             navigation.row: visibilityControls.navigationRow
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 150
+                }
+            }
             navigation.column: 3
             navigation.accessible.name: qsTrc("layoutpanel", "Settings")
-
             icon: IconCode.SETTINGS_COG
 
             onClicked: {
@@ -274,21 +270,13 @@ FocusableControl {
 
                 popupLoader.openPopup(comp, this, item)
             }
-
-            Behavior on opacity {
-                NumberAnimation { duration: 150 }
-            }
         }
     }
-
-    onVisibleChanged: {
-        if (visible) {
-            opacity = 1.0
-        } else {
-            opacity = 0.0
-        }
+    Binding {
+        property: "implicitWidth"
+        target: root
+        value: visibilityControls.implicitWidth + 2 * root.sideMargin
     }
-
     Behavior on opacity {
         enabled: root.depth !== 0
         NumberAnimation { duration: 150 }

@@ -32,11 +32,32 @@ import "internal"
 Item {
     id: root
 
-    property NavigationSection navigationSection: null
-    property int navigationOrderStart: 1
-
     property alias contextMenuModel: contextMenuModel
+    final readonly property AbstractMenuModel menuModel: contextMenuModel
+    property int navigationOrderStart: 1
+    property NavigationSection navigationSection: null
 
+    function contentWidthHint(item) {
+        if (item.naturalWidth !== undefined) {
+            return item.naturalWidth;
+        }
+        let result = 0;
+        for (const child of item.children) {
+            result = Math.max(result, contentWidthHint(child));
+        }
+        return result;
+    }
+
+    implicitHeight: controlPanel.implicitHeight + contentColumn.spacing + (layoutPanelTreeView.visible
+                                                                           ? layoutPanelTreeView.flickableItem.count
+                                                                             * layoutPanelTreeView.delegateHeight :
+                                                                             emptyHint.implicitHeight + 12)
+    implicitWidth: Math.max(controlPanel.implicitWidth + 2 * contentColumn.sideMargin, contentWidthHint(
+                                layoutPanelTreeView.flickableItem.contentItem))
+
+    Component.onCompleted: {
+        contextMenuModel.load();
+    }
     onVisibleChanged: {
         treeModel.setLayoutPanelVisible(root.visible)
     }
@@ -45,7 +66,6 @@ Item {
         id: background
 
         anchors.fill: parent
-
         color: ui.theme.backgroundPrimaryColor
 
         MouseArea {
@@ -56,119 +76,105 @@ Item {
             }
         }
     }
-
     LayoutPanelContextMenuModel {
         id: contextMenuModel
 
-        onExpandCollapseAllRequested: function(expand) {
+        onExpandCollapseAllRequested: function (expand) {
             layoutPanelTreeView.expandCollapseAll(expand)
         }
     }
-
-    Component.onCompleted: {
-        contextMenuModel.load()
-    }
-
     QtObject {
         id: prv
 
         property string currentItemNavigationName: ""
     }
-
     ColumnLayout {
         id: contentColumn
 
-        anchors.fill: parent
-
         readonly property int sideMargin: 12
+
+        anchors.fill: parent
         spacing: sideMargin
 
         LayoutControlPanel {
             id: controlPanel
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
 
+            Layout.alignment: Qt.AlignTop
+            Layout.fillWidth: true
             Layout.leftMargin: contentColumn.sideMargin
             Layout.rightMargin: contentColumn.sideMargin
-
-            navigation.section: root.navigationSection
-            navigation.order: root.navigationOrderStart
-
-            isMovingUpAvailable: treeModel.isMovingUpAvailable
-            isMovingDownAvailable: treeModel.isMovingDownAvailable
             isAddingAvailable: treeModel.isAddingAvailable
             isAddingSystemMarkingsAvailable: treeModel.isAddingSystemMarkingsAvailable
+            isMovingDownAvailable: treeModel.isMovingDownAvailable
+            isMovingUpAvailable: treeModel.isMovingUpAvailable
             isRemovingAvailable: treeModel.isRemovingAvailable
+            navigation.order: root.navigationOrderStart
+            navigation.section: root.navigationSection
             selectedItemsType: treeModel.selectedItemsType
 
             onAddInstrumentRequested: {
                 treeModel.addInstruments()
             }
-
             onAddSystemMarkingsRequested: {
                 treeModel.addSystemMarkings()
             }
-
+            onMoveDownRequested: {
+                treeModel.moveSelectedRowsDown();
+            }
             onMoveUpRequested: {
                 treeModel.moveSelectedRowsUp()
             }
-
-            onMoveDownRequested: {
-                treeModel.moveSelectedRowsDown()
-            }
-
             onRemovingRequested: {
                 treeModel.removeSelectedRows()
             }
         }
-
         StyledTextLabel {
-            Layout.fillWidth: true
+            id: emptyHint
+
             Layout.fillHeight: true
-            Layout.topMargin: 12
+            Layout.fillWidth: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20
-
+            Layout.topMargin: 12
             text: {
                 if (treeModel.addInstrumentsKeyboardShortcut) {
                     //: Keep in sync with the text of the "Add" button at the top of the Layout panel (LayoutControlPanel.qml)
-                    return qsTrc("layoutpanel", "There are no instruments in your score. To choose some, press <b>Add</b>, or use the keyboard shortcut %1.")
-                    .arg("<b>" + treeModel.addInstrumentsKeyboardShortcut + "</b>")
+                    return qsTranslate("layoutpanel",
+                                       "There are no instruments in your score. To choose some, press <b>Add</b>, or use the keyboard shortcut %1.").arg(
+                                "<b>" + treeModel.addInstrumentsKeyboardShortcut + "</b>");
                 } else {
                     //: Keep in sync with the text of the "Add" button at the top of the Layout panel (LayoutControlPanel.qml)
-                    return qsTrc("layoutpanel", "There are no instruments in your score. To choose some, press <b>Add</b>.")
+                    return qsTranslate("layoutpanel",
+                                       "There are no instruments in your score. To choose some, press <b>Add</b>.");
                 }
             }
-            visible: treeModel.isEmpty && treeModel.isAddingAvailable
-
             verticalAlignment: Qt.AlignTop
+            visible: treeModel.isEmpty && treeModel.isAddingAvailable
             wrapMode: Text.WordWrap
         }
-
         LegacyTreeView {
             id: layoutPanelTreeView
 
             readonly property real delegateHeight: 38
+            property NavigationPanel navigationTreePanel: NavigationPanel {
+                name: "LayoutPanelTree"
+                section: root.navigationSection
+                direction: NavigationPanel.Both
+                enabled: layoutPanelTreeView.enabled && layoutPanelTreeView.visible
+                order: controlPanel.navigation.order + 1
 
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            visible: !treeModel.isEmpty
-
-            model: LayoutPanelTreeModel {
-                id: treeModel
+                onNavigationEvent: function (event) {
+                    if (event.type === NavigationEvent.AboutActive) {
+                        event.setData("controlName", prv.currentItemNavigationName);
+                    }
+                }
             }
-
-            selection: treeModel ? treeModel.selectionModel() : null
-
-            alternatingRowColors: false
-            headerVisible: false
 
             function expandCollapseAll(expand) {
                 for (let row = 0; row < layoutPanelTreeView.model.rowCount(); ++row) {
                     const modelIndex = layoutPanelTreeView.model.index(row, 0);
                     const item = layoutPanelTreeView.model.modelIndexToItem(modelIndex);
-                    if (item.isExpandable){
+                    if (item.isExpandable) {
                         if (expand) {
                             layoutPanelTreeView.expand(modelIndex)
                         } else {
@@ -178,53 +184,54 @@ Item {
                 }
                 flickableItem.returnToBounds();
             }
-
+            function isControl(itemType) {
+                return itemType === LayoutPanelItemType.CONTROL_ADD_STAFF;
+            }
             function scrollToFocusedItem(focusedIndex) {
                 let targetScrollPosition = focusedIndex * layoutPanelTreeView.delegateHeight
                 let visibleAreaEnd = flickableItem.contentY + flickableItem.height
 
                 if (targetScrollPosition + layoutPanelTreeView.delegateHeight > visibleAreaEnd) {
-                    flickableItem.contentY = Math.min(targetScrollPosition + layoutPanelTreeView.delegateHeight - flickableItem.height, flickableItem.contentHeight - flickableItem.height)
+                    flickableItem.contentY = Math.min(targetScrollPosition + layoutPanelTreeView.delegateHeight
+                                                      - flickableItem.height, flickableItem.contentHeight
+                                                      - flickableItem.height);
                 } else if (targetScrollPosition < flickableItem.contentY) {
                     flickableItem.contentY = Math.max(targetScrollPosition, 0)
                 }
             }
 
-            property NavigationPanel navigationTreePanel : NavigationPanel {
-                name: "LayoutPanelTree"
-                section: root.navigationSection
-                direction: NavigationPanel.Both
-                enabled: layoutPanelTreeView.enabled && layoutPanelTreeView.visible
-                order: controlPanel.navigation.order + 1
-
-                onNavigationEvent: function(event) {
-                    if (event.type === NavigationEvent.AboutActive) {
-                        event.setData("controlName", prv.currentItemNavigationName)
-                    }
-                }
-            }
-
-            TableViewColumn {
-                role: "item"
-            }
-
-            function isControl(itemType) {
-                return itemType === LayoutPanelItemType.CONTROL_ADD_STAFF
-            }
-
-            style: LegacyTreeViewStyle {
-                indentation: 0
-                branchDelegate: null
-                backgroundColor: "transparent"
-
-                rowDelegate: Item {
-                    height: layoutPanelTreeView.delegateHeight
-                    width: parent.width
-                }
-            }
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            alternatingRowColors: false
+            flickableItem.displayMarginBeginning: flickableItem.contentHeight
+            flickableItem.displayMarginEnd: flickableItem.contentHeight
+            headerVisible: false
+            selection: treeModel ? treeModel.selectionModel() : null
+            visible: !treeModel.isEmpty
 
             itemDelegate: DropArea {
                 id: dropArea
+
+                readonly property real naturalWidth: treeItemDelegateLoader.item
+                                                     ? treeItemDelegateLoader.item.implicitWidth : 0
+
+                onEntered: function (drag) {
+                    const draggedItem = drag.source as LayoutPanelItemDelegate;
+                    if (!draggedItem) {
+                        return;
+                    }
+
+                    if (styleData.index === draggedItem.modelIndex || !styleData.value.canAcceptDrop(draggedItem.item)) {
+                        return;
+                    }
+
+                    if (draggedItem.modelIndex.row < 0 || styleData.index.row < 0) {
+                        return;
+                    }
+
+                    Qt.callLater(treeModel.moveRows, draggedItem.modelIndex.parent, draggedItem.modelIndex.row, 1,
+                                 styleData.index.parent, styleData.index.row);
+                }
 
                 Loader {
                     id: treeItemDelegateLoader
@@ -232,10 +239,9 @@ Item {
                     property int delegateType: model ? model.item.type : LayoutPanelItemType.UNDEFINED
 
                     height: parent.height
+                    sourceComponent: layoutPanelTreeView.isControl(delegateType) ? controlItemDelegateComponent :
+                                                                                   treeItemDelegateComponent
                     width: parent.width
-
-                    sourceComponent: layoutPanelTreeView.isControl(delegateType) ?
-                                         controlItemDelegateComponent : treeItemDelegateComponent
 
                     Component {
                         id: treeItemDelegateComponent
@@ -324,28 +330,24 @@ Item {
                         }
                     }
                 }
+            }
+            model: LayoutPanelTreeModel {
+                id: treeModel
+            }
+            style: LegacyTreeViewStyle {
+                indentation: 0
+                branchDelegate: null
+                backgroundColor: "transparent"
 
-                onEntered: function(drag) {
-                    const draggedItem = drag.source as LayoutPanelItemDelegate
-                    if (!draggedItem) {
-                        return
-                    }
-
-                    if (styleData.index === draggedItem.modelIndex || !styleData.value.canAcceptDrop(draggedItem.item)) {
-                        return
-                    }
-
-                    if (draggedItem.modelIndex.row < 0 || styleData.index.row < 0) {
-                        return;
-                    }
-
-                    Qt.callLater(treeModel.moveRows,
-                                 draggedItem.modelIndex.parent,
-                                 draggedItem.modelIndex.row,
-                                 1,
-                                 styleData.index.parent,
-                                 styleData.index.row)
+                rowDelegate: Item {
+                    height: layoutPanelTreeView.delegateHeight
+                    width: parent.width
                 }
+            }
+
+            TableViewColumn {
+                width: Math.max(layoutPanelTreeView.width, root.implicitWidth)
+                role: "item"
             }
         }
     }
