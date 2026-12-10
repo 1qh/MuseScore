@@ -20,7 +20,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "notation/inotationconfiguration.h"
+#include "workspace/iworkspaceconfiguration.h"
+#include "uicomponents/qml/Muse/UiComponents/abstractmenumodel.h"
 #include "notationstatusbarmodel.h"
+#include <utility>
 
 #include "types/translatablestring.h"
 
@@ -179,7 +183,10 @@ void NotationStatusBarModel::initAvailableViewModeList()
 {
     TRACEFUNC;
 
-    qDeleteAll(m_availableViewModeList);
+    //! NOTE A view may still hold these items until it learns of the change, so each is deleted only after that
+    for (auto* item : std::as_const(m_availableViewModeList)) {
+        item->deleteLater();
+    }
     m_availableViewModeList.clear();
 
     DEFER {
@@ -310,7 +317,10 @@ void NotationStatusBarModel::initAvailableZoomList()
 {
     TRACEFUNC;
 
-    qDeleteAll(m_availableZoomList);
+    //! NOTE A view may still hold these items until it learns of the change, so each is deleted only after that
+    for (auto* item : std::as_const(m_availableZoomList)) {
+        item->deleteLater();
+    }
     m_availableZoomList.clear();
 
     DEFER {

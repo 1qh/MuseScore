@@ -19,7 +19,21 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "braille/ibrailleconfiguration.h"
+#include "iappshellconfiguration.h"
+#include "notation/inotationconfiguration.h"
+#include "notationscene/inotationsceneconfiguration.h"
+#include <string>
+#include <utility>
+#include <memory>
+#include "playback/iplaybackcontroller.h"
 #include "notationpagemodel.h"
+#include "actions/actiontypes.h"
+#include "appshelltypes.h"
+#include "notation/imasternotation.h"
+#include <QString>
+
+#include "engraving/dom/masterscore.h"
 
 #include "internal/applicationuiactions.h"
 #include "dockwindow/idockwindow.h"
@@ -72,6 +86,24 @@ void NotationPageModel::init()
 
     extensionsProvider()->manifestChanged().onReceive(this, [this](const muse::extensions::Manifest&) {
         scheduleUpdateExtensionsToolBarVisibility();
+    });
+
+    // The piano keyboard shows while the score plays and leaves the sheet alone otherwise, but a keyboard the owner
+    // opened stays open: playback closes only the keyboard it opened itself
+    playbackController()->isPlayingChanged().onNotify(this, [this](auto&&...) -> void {
+        const muse::dock::IDockWindow* window = dockWindowProvider()->window();
+        const bool open = window && window->isDockOpen(PIANO_KEYBOARD_PANEL_NAME);
+        if (playbackController()->isPlaying()) {
+            m_keyboardOpenedByPlayback = !open;
+            if (!open) {
+                dispatcher()->dispatch("dock-set-open", ActionData::make_arg2<QString, bool>(PIANO_KEYBOARD_PANEL_NAME, true));
+            }
+            return;
+        }
+        if (m_keyboardOpenedByPlayback && open) {
+            dispatcher()->dispatch("dock-set-open", ActionData::make_arg2<QString, bool>(PIANO_KEYBOARD_PANEL_NAME, false));
+        }
+        m_keyboardOpenedByPlayback = false;
     });
 
     brailleConfiguration()->braillePanelEnabledChanged().onNotify(this, [this]() {
@@ -156,6 +188,11 @@ QString NotationPageModel::pianoKeyboardPanelName() const
     return PIANO_KEYBOARD_PANEL_NAME;
 }
 
+auto NotationPageModel::navigatorPanelName() -> QString
+{
+    return { NOTATION_NAVIGATOR_PANEL_NAME };
+}
+
 QString NotationPageModel::timelinePanelName() const
 {
     return TIMELINE_PANEL_NAME;
@@ -183,6 +220,17 @@ void NotationPageModel::onNotationChanged()
         return;
     }
 
+    // A reader sees the sheet as it prints: invisible elements and layout marks start hidden, once per score, without
+    // marking the score changed; View > Show brings them back
+    if (IMasterNotationPtr const master = globalContext()->currentMasterNotation()) {
+        engraving::MasterScore* score = master->masterScore();
+        if ((score != nullptr) && m_readerViewScores.insert(score).second) {
+            score->setShowInvisible(false);
+            score->setShowUnprintable(false);
+            score->update();
+        }
+    }
+
     INotationNoteInputPtr noteInput = notation->interaction()->noteInput();
     noteInput->stateChanged().onNotify(this, [this]() {
         scheduleUpdateDrumsetPanelVisibility();
@@ -198,12 +246,6 @@ void NotationPageModel::onNotationChanged()
 
 void NotationPageModel::toggleDock(const QString& name)
 {
-    if (name == NOTATION_NAVIGATOR_PANEL_NAME) {
-        configuration()->setIsNotationNavigatorVisible(!isNavigatorVisible());
-        emit isNavigatorVisibleChanged();
-        return;
-    }
-
     if (name == NOTATION_BRAILLE_PANEL_NAME) {
         brailleConfiguration()->setBraillePanelEnabled(!isBraillePanelVisible());
         emit isBraillePanelVisibleChanged();

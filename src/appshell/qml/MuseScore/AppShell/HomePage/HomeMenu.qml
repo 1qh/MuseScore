@@ -28,7 +28,6 @@ import QtQuick.Layouts
 
 import Muse.Ui
 import Muse.UiComponents
-import Muse.Cloud
 
 Item {
     id: root
@@ -41,10 +40,10 @@ Item {
     NavigationSection {
         id: navSec
         name: "HomeMenuSection"
+
         enabled: root.enabled && root.visible
         order: 2
     }
-
     NavigationPanel {
         id: navPanel
         name: "HomeMenuPanel"
@@ -55,21 +54,18 @@ Item {
 
         accessible.name: qsTrc("appshell", "Home menu") + " " + navPanel.directionInfo
     }
-
     ColumnLayout {
         anchors.fill: parent
-
         spacing: 0
 
         AccountInfoButton {
             Layout.fillWidth: true
             Layout.preferredHeight: 60
             Layout.topMargin: 20
-
             navigation.name: "AccountInfo"
             navigation.panel: navPanel
             navigation.row: 1
-
+            visible: false
             checked: root.currentPageName === "account"
             iconOnly: root.iconsOnly
 
@@ -77,47 +73,41 @@ Item {
                 root.selected("account")
             }
         }
-
         RadioButtonGroup {
             id: radioButtonList
 
             Layout.fillHeight: true
             Layout.fillWidth: true
-
-            orientation: ListView.Vertical
-            spacing: 0
+            currentIndex: 0
 
             model: [
-                { "name": "scores", "title": qsTrc("appshell", "Scores"), "iconCode": IconCode.MUSIC_NOTES },
-                { "name": "extensions", "title": qsTrc("appshell", "Plugins"), "iconCode":  IconCode.PLUGIN },
-                { "name": "musesounds", "title": qsTrc("appshell", "MuseSounds"), "iconCode": IconCode.PLAY },
-                { "name": "learn", "title": qsTrc("appshell", "Learn"), "iconCode":  IconCode.MORTAR_BOARD }
+                {
+                    "name": "scores",
+                    "title": qsTranslate("appshell", "Scores"),
+                    "iconCode": UiEngine.liteIcons.MUSIC_NOTES
+                }
             ]
-
-            currentIndex: 0
+            orientation: ListView.Vertical
+            spacing: 0
 
             delegate: PageTabButton {
                 id: radioButtonDelegate
 
-                required title
                 required property int iconCode
-                required property string name
                 required property int index
+                required property string name
+                required title
 
-                width: radioButtonList.width
-
+                ButtonGroup.group: radioButtonList.radioButtonGroup
+                checked: name === root.currentPageName
+                iconOnly: root.iconsOnly
+                leftPadding: spacing
                 navigation.name: title
                 navigation.panel: navPanel
                 navigation.row: 2 + index
-
-                spacing: 30
-                leftPadding: spacing
-
-                ButtonGroup.group: radioButtonList.radioButtonGroup
                 orientation: Qt.Horizontal
-                checked: name === root.currentPageName
-
-                iconOnly: root.iconsOnly
+                spacing: 30
+                width: radioButtonList.width
 
                 iconComponent: StyledIconLabel {
                     iconCode: radioButtonDelegate.iconCode

@@ -21,12 +21,35 @@
  */
 #pragma once
 
+#include "thirdparty/kors_modularity/modularity/context.h"
+#include <memory>
+
 #include "../../iappmenumodelhook.h"
+#include "async/asyncable.h"
+#include "context/iglobalcontext.h"
+#include "modularity/ioc.h"
 
 namespace mu::appshell {
 class MacOSAppMenuModelHook : public IAppMenuModelHook
 {
+    muse::Contextable m_context;
+    muse::ContextInject<context::IGlobalContext> globalContext = { &m_context };
+
 public:
+    explicit MacOSAppMenuModelHook(const muse::modularity::ContextPtr& iocCtx);
+    ~MacOSAppMenuModelHook() override;
+
     void onAppMenuInited() override;
+
+private:
+    void onCurrentProjectChanged();
+    void scheduleNativeMenuUpdate();
+    void updateNativeMenu();
+    void updateApplicationMenuTitle();
+
+    struct NativeMenuObserver;
+    muse::async::Asyncable m_applicationSubscriptions;
+    muse::async::Asyncable m_projectSubscriptions;
+    std::unique_ptr<NativeMenuObserver> m_nativeMenuObserver;
 };
 }

@@ -39,173 +39,205 @@ import MuseScore.Playback
 DockPage {
     id: root
 
-    objectName: "Notation"
-    uri: "musescore://notation"
-
-    required property NavigationSection topToolbarKeyNavSec
-
-    property NotationPageModel pageModel: NotationPageModel {}
-
-    property NavigationSection noteInputKeyNavSec: NavigationSection {
-        name: "NoteInputSection"
-        order: 2
-    }
-
-    property NavigationSection keynavTopPanelSec: NavigationSection {
-        name: "NavigationTopPanel"
-        enabled: root.visible
-        order: 3
-    }
-
-    property NavigationSection keynavLeftPanelSec: NavigationSection {
-        name: "NavigationLeftPanel"
-        enabled: root.visible
-        order: 4
-    }
-
-    property NavigationSection keynavRightPanelSec: NavigationSection {
-        name: "NavigationRightPanel"
-        enabled: root.visible
-        order: 6
-    }
-
+    readonly property var horizontalPanelDropDestinations: [root.panelTopDropDestination, root.panelBottomDropDestination]
+    readonly property int horizontalPanelMaxHeight: 520
+    readonly property int horizontalPanelMinHeight: 100
+    readonly property string horizontalPanelsGroup: "HORIZONTAL_PANELS"
     property NavigationSection keynavBottomPanelSec: NavigationSection {
         name: "NavigationBottomPanel"
         enabled: root.visible
         order: 7
     }
-
-    function navigationPanelSec(location) {
-        switch(location) {
-        case Location.Top: return keynavTopPanelSec
-        case Location.Left: return keynavLeftPanelSec
-        case Location.Right: return keynavRightPanelSec
-        case Location.Bottom: return keynavBottomPanelSec
-        }
-
-        return null
+    property NavigationSection keynavLeftPanelSec: NavigationSection {
+        name: "NavigationLeftPanel"
+        enabled: root.visible
+        order: 4
     }
-
-    onInited: {
-        Qt.callLater(pageModel.init)
+    property NavigationSection keynavRightPanelSec: NavigationSection {
+        name: "NavigationRightPanel"
+        enabled: root.visible
+        order: 6
     }
-
-    readonly property int verticalPanelDefaultWidth: 300
-
-    readonly property int horizontalPanelMinHeight: 100
-    readonly property int horizontalPanelMaxHeight: 520
-
-    readonly property int panelMinDimension: 10
+    property NavigationSection keynavTopPanelSec: NavigationSection {
+        name: "NavigationTopPanel"
+        enabled: root.visible
+        order: 3
+    }
+    property NotationPaintView notationView: null
+    property NavigationSection noteInputKeyNavSec: NavigationSection {
+        name: "NoteInputSection"
+        order: 2
+    }
+    property NotationPageModel pageModel: NotationPageModel {
+        id: notationPageModel
+    }
     readonly property int panelMaxDimension: 7500 //! NOTE: Value found experimentally - see issue #27770
 
-    readonly property string verticalPanelsGroup: "VERTICAL_PANELS"
-    readonly property string horizontalPanelsGroup: "HORIZONTAL_PANELS"
-
+    readonly property int panelMinDimension: 10
+    required property NavigationSection topToolbarKeyNavSec
+    readonly property int verticalPanelDefaultWidth: 300
     readonly property var verticalPanelDropDestinations: [
-        { "dock": root.centralDock, "dropLocation": Location.Left, "dropDistance": root.verticalPanelDefaultWidth },
-        { "dock": root.centralDock, "dropLocation": Location.Right, "dropDistance": root.verticalPanelDefaultWidth }
+        {
+            "dock": root.centralDock,
+            "dropLocation": Location.Left,
+            "dropDistance": root.verticalPanelDefaultWidth
+        },
+        {
+            "dock": root.centralDock,
+            "dropLocation": Location.Right,
+            "dropDistance": root.verticalPanelDefaultWidth
+        }
     ]
+    readonly property string verticalPanelsGroup: "VERTICAL_PANELS"
 
-    readonly property var horizontalPanelDropDestinations: [
-        root.panelTopDropDestination,
-        root.panelBottomDropDestination
-    ]
+    signal moveCanvasRequested(real dx, real dy)
 
-    property var notationView: null
+    function navigationPanelSec(location: int): NavigationSection {
+        switch (location) {
+        case Location.Top:
+            return keynavTopPanelSec;
+        case Location.Left:
+            return keynavLeftPanelSec;
+        case Location.Right:
+            return keynavRightPanelSec;
+        case Location.Bottom:
+            return keynavBottomPanelSec;
+        }
 
+        return null;
+    }
+
+    objectName: "Notation"
+    uri: "musescore://notation"
+
+    central: NotationView {
+        id: notationView
+
+        isBraillePanelVisible: root.pageModel.liteIsBraillePanelVisible
+        name: "MainNotationView"
+        isNavigatorVisible: false
+        isMainView: true
+
+        Component.onCompleted: {
+            root.notationView = notationView.paintView;
+
+            root.setDefaultNavigationControl(notationView.defaultNavigationControl);
+        }
+
+        Connections {
+            function onMoveCanvasRequested(dx: real, dy: real): void {
+                notationView.paintView.canvasMoveRequest = Qt.point(dx, dy);
+            }
+
+            target: root
+        }
+        Component.onDestruction: {
+            root.setDefaultNavigationControl(null);
+        }
+    }
     mainToolBars: [
         DockToolBar {
             id: notationToolBar
 
+            alignment: DockToolBarAlignment.Center
+            closable: true
+            contentBottomPadding: 2
+            defaultFloating: true
+            floatable: true
+            navigationSection: root.topToolbarKeyNavSec
             objectName: "notationToolBar"
-            title: qsTrc("appshell", "Notation toolbar")
-
-            floatable: false
-            closable: false
             resizable: false
             separatorsVisible: false
+            title: qsTranslate("appshell", "Notation toolbar")
 
-            alignment: DockToolBarAlignment.Center
-            contentBottomPadding: 2
-
-            navigationSection: root.topToolbarKeyNavSec
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
 
             NotationToolBar {
                 navigationPanel.section: notationToolBar.navigationSection
                 navigationPanel.order: 2
             }
         },
-
         DockToolBar {
             id: playbackToolBar
-
-            objectName: root.pageModel.playbackToolBarName()
-            title: qsTrc("appshell", "Playback controls")
-
             separatorsVisible: false
+
             alignment: DockToolBarAlignment.Right
             resizable: !floating
-
             contentBottomPadding: floating ? 8 : 2
             contentTopPadding: floating ? 8 : 0
-
+            defaultFloating: true
             dropDestinations: [
-                { "dock": notationToolBar, "dropLocation": Location.Right }
+                {
+                    "dock": notationToolBar,
+                    "dropLocation": Location.Right
+                }
             ]
-
+            floatable: true
             navigationSection: root.topToolbarKeyNavSec
+            objectName: root.pageModel.playbackToolBarId
+            title: qsTranslate("appshell", "Playback controls")
+
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
 
             PlaybackToolBar {
                 navigationPanelSection: playbackToolBar.navigationSection
                 navigationPanelOrder: 3
-
                 floating: playbackToolBar.floating
             }
         },
-
         DockToolBar {
             id: extDockToolBar
-
-            objectName: root.pageModel.extensionsToolBarName()
-            title: qsTrc("appshell", "Extensions toolbar")
-
             separatorsVisible: false
             orientation: Qt.Horizontal
-            alignment: DockToolBarAlignment.Right
 
+            alignment: DockToolBarAlignment.Right
             contentBottomPadding: floating ? 8 : 2
             contentTopPadding: floating ? 8 : 0
-
+            defaultFloating: true
             dropDestinations: [
-                { "dock": notationToolBar, "dropLocation": Location.Right },
-                { "dock": playbackToolBar, "dropLocation": Location.Right }
+                {
+                    "dock": notationToolBar,
+                    "dropLocation": Location.Right
+                },
+                {
+                    "dock": playbackToolBar,
+                    "dropLocation": Location.Right
+                }
             ]
-
+            floatable: true
             navigationSection: root.topToolbarKeyNavSec
+            objectName: root.pageModel.extensionsToolBarId
+            resizable: !floating
+            title: qsTranslate("appshell", "Extensions toolbar")
+
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
 
             ExtensionsToolBar {
                 id: extToolBar
-
                 navigationPanel.section: extDockToolBar.navigationSection
+
                 navigationPanel.order: 4
             }
         },
-
         DockToolBar {
             id: undoRedoToolBar
 
+            alignment: DockToolBarAlignment.Right
+            closable: true
+            contentBottomPadding: 2
+            defaultFloating: true
+            floatable: true
+            navigationSection: root.topToolbarKeyNavSec
             objectName: root.pageModel.undoRedoToolBarName()
-            title: qsTrc("appshell", "Undo/redo")
-
-            floatable: false
-            closable: false
             resizable: false
             separatorsVisible: false
+            title: qsTranslate("appshell", "Undo/redo")
 
-            alignment: DockToolBarAlignment.Right
-            contentBottomPadding: 2
-
-            navigationSection: root.topToolbarKeyNavSec
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
 
             UndoRedoToolBar {
                 navigationPanel.section: undoRedoToolBar.navigationSection
@@ -213,57 +245,26 @@ DockPage {
             }
         }
     ]
-
-    toolBars: [
-        DockToolBar {
-            id: noteInputBar
-
-            objectName: root.pageModel.noteInputBarName()
-            title: qsTrc("appshell", "Note input")
-
-            dropDestinations: [
-                root.toolBarTopDropDestination,
-                root.toolBarBottomDropDestination,
-                root.toolBarLeftDropDestination,
-                root.toolBarRightDropDestination
-            ]
-
-            thickness: orientation === Qt.Horizontal ? 40 : 76
-            resizable: !floating
-
-            navigationSection: root.noteInputKeyNavSec
-
-            NoteInputBar {
-                orientation: noteInputBar.orientation
-                floating: noteInputBar.floating
-
-                maximumWidth: noteInputBar.width
-                maximumHeight: noteInputBar.height
-
-                navigationPanel.section: noteInputBar.navigationSection
-                navigationPanel.order: 1
-            }
-        }
-    ]
-
     panels: [
         DockPanel {
             id: palettesPanel
 
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
+            minimumHeight: root.panelMinDimension
+            maximumHeight: Math.max(root.panelMaxDimension, naturalContentSize.height)
+            maximumWidth: floating ? Math.max(root.panelMaxDimension, naturalContentSize.width) :
+                                     root.verticalPanelDefaultWidth
+            minimumWidth: floating ? root.panelMinDimension : root.verticalPanelDefaultWidth
             objectName: root.pageModel.palettesPanelName()
             title: qsTrc("appshell", "Palettes")
 
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
             navigationSection: root.navigationPanelSec(palettesPanel.location)
-
             width: root.verticalPanelDefaultWidth
-            minimumWidth: root.verticalPanelDefaultWidth
-            maximumWidth: root.verticalPanelDefaultWidth
-
-            minimumHeight: root.panelMinDimension
-            maximumHeight: root.panelMaxDimension
-
             groupName: root.verticalPanelsGroup
-
             dropDestinations: root.verticalPanelDropDestinations
 
             PalettesPanel {
@@ -275,24 +276,25 @@ DockPage {
                 }
             }
         },
-
         DockPanel {
             id: layoutPanel
 
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
+            minimumHeight: root.panelMinDimension
+            maximumHeight: Math.max(root.panelMaxDimension, naturalContentSize.height)
+            maximumWidth: floating ? Math.max(root.panelMaxDimension, naturalContentSize.width) :
+                                     root.verticalPanelDefaultWidth
+            minimumWidth: floating ? root.panelMinDimension : root.verticalPanelDefaultWidth
             objectName: root.pageModel.layoutPanelName()
             title: qsTrc("appshell", "Layout")
 
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
             navigationSection: root.navigationPanelSec(layoutPanel.location)
-
             width: root.verticalPanelDefaultWidth
-            minimumWidth: root.verticalPanelDefaultWidth
-            maximumWidth: root.verticalPanelDefaultWidth
-
-            minimumHeight: root.panelMinDimension
-            maximumHeight: root.panelMaxDimension
-
             groupName: root.verticalPanelsGroup
-
             dropDestinations: root.verticalPanelDropDestinations
 
             LayoutPanel {
@@ -300,28 +302,27 @@ DockPage {
                 navigationOrderStart: layoutPanel.contentNavigationPanelOrderStart
 
                 Component.onCompleted: {
-                    layoutPanel.contextMenuModel = contextMenuModel
+                    layoutPanel.contextMenuModel = menuModel;
                 }
             }
         },
-
         DockPanel {
             id: inspectorPanel
 
+            defaultFloating: true
+            floatable: true
+            minimumWidth: root.verticalPanelDefaultWidth
+            maximumWidth: floating ? root.panelMaxDimension : root.verticalPanelDefaultWidth
             objectName: root.pageModel.inspectorPanelName()
             title: qsTrc("appshell", "Properties")
 
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
             navigationSection: root.navigationPanelSec(inspectorPanel.location)
-
             width: root.verticalPanelDefaultWidth
-            minimumWidth: root.verticalPanelDefaultWidth
-            maximumWidth: root.verticalPanelDefaultWidth
-
             minimumHeight: root.panelMinDimension
             maximumHeight: root.panelMaxDimension
-
             groupName: root.verticalPanelsGroup
-
             dropDestinations: root.verticalPanelDropDestinations
 
             InspectorForm {
@@ -330,27 +331,25 @@ DockPage {
                 notationView: root.notationView
             }
         },
-
         DockPanel {
             id: selectionFilterPanel
 
-            objectName: root.pageModel.selectionFiltersPanelName()
-            title: qsTrc("appshell", "Selection filter")
-
-            navigationSection: root.navigationPanelSec(selectionFilterPanel.location)
-
-            width: root.verticalPanelDefaultWidth
-            minimumWidth: root.verticalPanelDefaultWidth
-            maximumWidth: root.verticalPanelDefaultWidth
-
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
             minimumHeight: root.panelMinDimension
-            maximumHeight: root.panelMaxDimension
-
+            maximumHeight: Math.max(root.panelMaxDimension, naturalContentSize.height)
+            maximumWidth: floating ? Math.max(root.panelMaxDimension, naturalContentSize.width) :
+                                     root.verticalPanelDefaultWidth
+            navigationSection: root.navigationPanelSec(selectionFilterPanel.location)
+            width: root.verticalPanelDefaultWidth
+            minimumWidth: floating ? root.panelMinDimension : root.verticalPanelDefaultWidth
+            objectName: root.pageModel.selectionFiltersPanelId
+            title: qsTranslate("appshell", "Selection filter")
             groupName: root.verticalPanelsGroup
 
             //! NOTE: hidden by default
             visible: false
-
             dropDestinations: root.verticalPanelDropDestinations
 
             SelectionFilterPanel {
@@ -358,28 +357,26 @@ DockPage {
                 navigationOrderStart: selectionFilterPanel.contentNavigationPanelOrderStart
             }
         },
-
         DockPanel {
             id: undoHistoryPanel
 
-            objectName: root.pageModel.undoHistoryPanelName()
-            title: qsTrc("notation", "History")
-
-            navigationSection: root.navigationPanelSec(undoHistoryPanel.location)
-
-            width: root.verticalPanelDefaultWidth
-            minimumWidth: root.verticalPanelDefaultWidth
-            maximumWidth: root.verticalPanelDefaultWidth
-
-            minimumHeight: root.panelMinDimension
-            maximumHeight: root.panelMaxDimension
-
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
             groupName: root.verticalPanelsGroup
             location: Location.Right
+            minimumHeight: root.panelMinDimension
+            maximumHeight: Math.max(root.panelMaxDimension, naturalContentSize.height)
+            maximumWidth: floating ? Math.max(root.panelMaxDimension, naturalContentSize.width) :
+                                     root.verticalPanelDefaultWidth
+            navigationSection: root.navigationPanelSec(undoHistoryPanel.location)
+            width: root.verticalPanelDefaultWidth
+            minimumWidth: floating ? root.panelMinDimension : root.verticalPanelDefaultWidth
+            objectName: root.pageModel.undoHistoryPanelId
+            title: qsTranslate("notation", "History")
 
             //! NOTE: hidden by default
             visible: false
-
             dropDestinations: root.verticalPanelDropDestinations
 
             UndoHistoryPanel {
@@ -395,255 +392,279 @@ DockPage {
         DockPanel {
             id: mixerPanel
 
-            objectName: root.pageModel.mixerPanelName()
-            title: qsTrc("appshell", "Mixer")
-
+            defaultFloating: true
+            floatable: true
             height: 368
+            maximumHeight: floating ? root.panelMaxDimension : root.horizontalPanelMaxHeight
             minimumHeight: root.horizontalPanelMinHeight
-            maximumHeight: root.horizontalPanelMaxHeight
-
             minimumWidth: root.panelMinDimension
+            objectName: root.pageModel.mixerPanelId
+            title: qsTranslate("appshell", "Mixer")
             maximumWidth: root.panelMaxDimension
-
             groupName: root.horizontalPanelsGroup
 
             //! NOTE: hidden by default
             visible: false
-
             location: Location.Bottom
-
             dropDestinations: root.horizontalPanelDropDestinations
-
             navigationSection: root.navigationPanelSec(mixerPanel.location)
 
             MixerPanel {
                 id: mixerPanelComponent
-
                 navigationSection: mixerPanel.navigationSection
+
                 contentNavigationPanelOrderStart: mixerPanel.contentNavigationPanelOrderStart
 
                 Component.onCompleted: {
-                    mixerPanel.contextMenuModel = contextMenuModel
-                    mixerPanel.toolbarComponent = toolbarComponent
+                    mixerPanel.contextMenuModel = mixerPanelComponent.contextMenuModel;
+                    mixerPanel.toolbarComponent = mixerPanelComponent.toolbarComponent;
                 }
-
                 Component.onDestruction: {
                     mixerPanel.contextMenuModel = null
                     mixerPanel.toolbarComponent = null
                 }
-
-                onResizeRequested: function(newWidth, newHeight) {
-                    mixerPanel.resize(newWidth, newHeight)
+                onResizeRequested: function (newWidth, newHeight) {
+                    mixerPanel.resize(mixerPanel.floating ? newWidth : mixerPanel.width, newHeight);
                 }
 
                 Connections {
                     target: mixerPanel
                     function onPanelShown() {
-                        mixerPanelComponent.resizePanelToContentHeight()
+                        Qt.callLater(mixerPanelComponent.resizePanelToContent);
                     }
                 }
             }
         },
-
         DockPanel {
             id: pianoKeyboardPanel
 
-            objectName: root.pageModel.pianoKeyboardPanelName()
-            title: qsTrc("appshell", "Piano keyboard")
-
+            dropDestinations: root.horizontalPanelDropDestinations
+            groupName: "pianoKeyboard"
             height: 200
-            minimumHeight: root.horizontalPanelMinHeight
+            location: Location.Top
             maximumHeight: root.horizontalPanelMaxHeight
-
-            minimumWidth: root.panelMinDimension
             maximumWidth: root.panelMaxDimension
-
-            groupName: root.horizontalPanelsGroup
-
-            //! NOTE: hidden by default
+            minimumHeight: root.horizontalPanelMinHeight
+            minimumWidth: root.panelMinDimension
+            navigationSection: root.navigationPanelSec(pianoKeyboardPanel.location)
+            objectName: root.pageModel.pianoKeyboardPanelId
+            title: qsTranslate("appshell", "Piano keyboard")
             visible: false
 
-            location: Location.Bottom
-
-            dropDestinations: root.horizontalPanelDropDestinations
-
-            navigationSection: root.navigationPanelSec(pianoKeyboardPanel.location)
-
             PianoKeyboardPanel {
-                navigationSection: pianoKeyboardPanel.navigationSection
+                id: pianoKeyboardContent
+
+                function fitPanel() {
+                    if (fittedHeight > 0) {
+                        pianoKeyboardPanel.resize(pianoKeyboardPanel.width, fittedHeight);
+                    }
+                }
+
                 contentNavigationPanelOrderStart: pianoKeyboardPanel.contentNavigationPanelOrderStart
+                navigationSection: pianoKeyboardPanel.navigationSection
 
                 Component.onCompleted: {
-                    pianoKeyboardPanel.contextMenuModel = contextMenuModel
+                    pianoKeyboardPanel.contextMenuModel = contextMenuModel;
+                }
+                onFittedHeightChanged: fitPanel()
+
+                Connections {
+                    function onPanelShown() {
+                        pianoKeyboardContent.fitPanel();
+                    }
+
+                    target: pianoKeyboardPanel
                 }
             }
         },
+        DockPanel {
+            id: navigatorPanel
 
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
+            height: root.horizontalPanelMinHeight
+            location: Location.Bottom
+            maximumHeight: Math.max(root.panelMaxDimension, naturalContentSize.height)
+            maximumWidth: Math.max(root.panelMaxDimension, naturalContentSize.width)
+            minimumHeight: root.panelMinDimension
+            minimumWidth: root.panelMinDimension
+            navigationSection: root.navigationPanelSec(navigatorPanel.location)
+            objectName: root.pageModel.navigatorPanelId
+            title: qsTranslate('appshell', 'Navigator')
+            visible: false
+            width: root.verticalPanelDefaultWidth
+
+            Item {
+                clip: true
+                implicitHeight: navigator.implicitHeight
+                implicitWidth: navigator.implicitWidth
+
+                NotationNavigator {
+                    id: navigator
+
+                    // root.notationView is the score's paint view itself, and may still be null when this panel loads
+                    readonly property rect sourceViewport: root.notationView ? root.notationView.liteViewport : Qt.rect(0, 0,
+                                                                                                                        0, 0)
+
+                    anchors.fill: parent
+                    fitFullContent: true
+                    objectName: 'MainNotationViewNavigator'
+
+                    Component.onCompleted: {
+                        load();
+                        setCursorRect(sourceViewport);
+                    }
+                    onMoveNotationRequested: function (dx, dy) {
+                        if (root.notationView) {
+                            root.moveCanvasRequested(dx, dy);
+                        }
+                    }
+                    onSourceViewportChanged: setCursorRect(sourceViewport)
+                }
+            }
+        },
         DockPanel {
             id: timelinePanel
 
-            objectName: root.pageModel.timelinePanelName()
-            title: qsTrc("appshell", "Timeline")
-
-            height: 200
-            minimumHeight: root.horizontalPanelMinHeight
-            maximumHeight: root.horizontalPanelMaxHeight
-
-            minimumWidth: root.panelMinDimension
-            maximumWidth: root.panelMaxDimension
-
+            defaultFloating: true
+            dropDestinations: root.horizontalPanelDropDestinations
+            fitFloatingContent: true
+            floatable: true
             groupName: root.horizontalPanelsGroup
+            height: 200
+            location: Location.Bottom
+            maximumHeight: floating ? Math.max(root.panelMaxDimension, naturalContentSize.height) :
+                                      root.horizontalPanelMaxHeight
+            maximumWidth: Math.max(root.panelMaxDimension, naturalContentSize.width)
+            minimumHeight: floating ? root.panelMinDimension : root.horizontalPanelMinHeight
+            minimumWidth: root.panelMinDimension
+            navigationSection: root.navigationPanelSec(timelinePanel.location)
+            objectName: root.pageModel.timelinePanelId
+            title: qsTranslate("appshell", "Timeline")
 
             //! NOTE: hidden by default
             visible: false
-
-            location: Location.Bottom
-
-            dropDestinations: root.horizontalPanelDropDestinations
-
-            navigationSection: root.navigationPanelSec(timelinePanel.location)
 
             Timeline {
                 navigationSection: timelinePanel.navigationSection
                 contentNavigationPanelOrderStart: timelinePanel.contentNavigationPanelOrderStart
             }
         },
-
         DockPanel {
             id: drumsetPanel
 
+            closable: false
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
+            height: 64
+            location: Location.Bottom
+            maximumHeight: floating ? Math.max(root.panelMaxDimension, naturalContentSize.height) : 64
+            maximumWidth: Math.max(root.panelMaxDimension, naturalContentSize.width)
+            minimumHeight: floating ? root.panelMinDimension : 64
+            minimumWidth: root.panelMinDimension
+            navigationSection: root.navigationPanelSec(drumsetPanel.location)
             objectName: root.pageModel.drumsetPanelName()
             title: qsTrc("appshell", "Drumset tools")
 
-            height: 64
-            minimumHeight: 64
-            maximumHeight: 64
-
             //! NOTE: hidden by default
             visible: false
-
-            floatable: false
-            closable: false
-
-            location: Location.Bottom
-
-            navigationSection: root.navigationPanelSec(drumsetPanel.location)
 
             DrumsetPanel {
                 navigationSection: drumsetPanel.navigationSection
                 contentNavigationPanelOrderStart: drumsetPanel.contentNavigationPanelOrderStart
             }
         },
-
         DockPanel {
             id: percussionPanel
 
-            objectName: root.pageModel.percussionPanelName()
-            title: qsTrc("appshell", "Percussion")
-
+            defaultFloating: true
+            fitFloatingContent: true
+            floatable: true
             height: 200
-            minimumHeight: root.horizontalPanelMinHeight
-            maximumHeight: root.horizontalPanelMaxHeight
-
+            maximumHeight: floating ? Math.max(root.panelMaxDimension, naturalContentSize.height) :
+                                      root.horizontalPanelMaxHeight
+            maximumWidth: Math.max(root.panelMaxDimension, naturalContentSize.width)
+            minimumHeight: floating ? root.panelMinDimension : root.horizontalPanelMinHeight
             minimumWidth: root.panelMinDimension
-            maximumWidth: root.panelMaxDimension
-
+            objectName: root.pageModel.percussionPanelId
+            title: qsTranslate("appshell", "Percussion")
             groupName: root.horizontalPanelsGroup
 
             //! NOTE: hidden by default
             visible: false
-
             location: Location.Bottom
-
             dropDestinations: root.horizontalPanelDropDestinations
-
             navigationSection: root.navigationPanelSec(percussionPanel.location)
 
             PercussionPanel {
                 id: percussionComponent
-
                 navigationSection: percussionPanel.navigationSection
+
                 contentNavigationPanelOrderStart: percussionPanel.contentNavigationPanelOrderStart
 
                 Component.onCompleted: {
                     percussionPanel.toolbarComponent = toolbarComponent
                 }
-
                 Component.onDestruction: {
                     percussionPanel.toolbarComponent = null
                 }
-
-                onResizeRequested: function(newWidth, newHeight) {
+                onResizeRequested: function (newWidth, newHeight) {
+                    if (!percussionPanel.floating) {
                     percussionPanel.resize(newWidth, newHeight)
+                    }
                 }
 
                 Connections {
                     target: percussionPanel
                     function onPanelShown() {
+                        if (!percussionPanel.floating) {
                         percussionComponent.resizePanelToContentHeight()
+                    }
                     }
                 }
             }
         }
     ]
-
-    central: NotationView {
-        id: notationView
-        name: "MainNotationView"
-
-        isNavigatorVisible: root.pageModel.isNavigatorVisible
-        isBraillePanelVisible: root.pageModel.isBraillePanelVisible
-        isMainView: true
-
-        Component.onCompleted: {
-            root.notationView = notationView.paintView
-
-            root.setDefaultNavigationControl(notationView.defaultNavigationControl)
-        }
-
-        Component.onDestruction: {
-            root.setDefaultNavigationControl(null)
-        }
-    }
-
     statusBar: DockStatusBar {
-        objectName: root.pageModel.statusBarName()
-
         navigationSection: content.navigationSection
+        objectName: root.pageModel.statusBarId
+        visible: false
 
         NotationStatusBar {
             id: content
         }
     }
+    toolBars: [
+        DockToolBar {
+            id: noteInputBar
 
-    tours: [
-        {
-            "eventCode": "online_sounds_added",
-            "tour": {
-                "id": "online-sounds-first-use",
-                "steps": [
-                    {
-                        "title": qsTrc("playback", "This sound processes online"),
-                        "description": qsTrc("playback", "Audio is processed in the background while you work. To trigger processing yourself, turn off automatic processing in Preferences > Audio & MIDI > Online sounds."),
-                        "controlUri": "control://NotationStatusBar/NotationStatusBar/OnlineSoundsStatusView",
-                        "previewImageOrGifUrl": "qrc:/resources/OnlineSoundsPreview.gif",
-                        "videoExplanationUrl": "https://youtu.be/hQ4YqmHM3BE?utm_source=mss-app-yt-4.6-cantai&utm_medium=mss-app-yt-4.6-cantai&utm_campaign=mss-app-yt-4.6-cantai"
-                    }
-                ]
+            defaultFloating: true
+            dropDestinations: [root.toolBarTopDropDestination, root.toolBarBottomDropDestination,
+                root.toolBarLeftDropDestination, root.toolBarRightDropDestination]
+            floatable: true
+            objectName: root.pageModel.noteInputBarId
+            title: qsTranslate("appshell", "Note input")
+
+            // Hidden on open: the score view starts as the sheet alone
+            visible: false
+            thickness: orientation === Qt.Horizontal ? 40 : 76
+            resizable: !floating
+            navigationSection: root.noteInputKeyNavSec
+
+            NoteInputBar {
+                orientation: noteInputBar.orientation
+                floating: noteInputBar.floating
+                maximumWidth: noteInputBar.width
+                maximumHeight: noteInputBar.height
+                navigationPanel.section: noteInputBar.navigationSection
+                navigationPanel.order: 1
             }
-        },
-        {
-            "eventCode": "online_sounds_manual_processing_allowed",
-            "tour": {
-                "id": "online-sounds-manual-process",
-                "steps": [
-                    {
-                        "title": qsTrc("playback", "Online sounds"),
-                        "description": qsTrc("playback", "Click to manually process online sounds."),
-                        "controlUri": "control://NotationStatusBar/NotationStatusBar/OnlineSoundsStatusView",
                     }
-                ]
-            }
-        },
     ]
+
+    onInited: {
+        Qt.callLater(notationPageModel.init);
+    }
 }

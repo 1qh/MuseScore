@@ -25,7 +25,6 @@ import QtQuick.Controls
 
 import Muse.Ui
 import Muse.Shortcuts
-import Muse.Tours
 import Muse.Toast
 
 import MuseScore.AppShell
@@ -33,47 +32,58 @@ import MuseScore.AppShell
 ApplicationWindow {
     id: root
 
+    // On macOS the window fills the screen the first time it shows in each launch, as the Window menu's Fill does;
+    // this runs after the saved window size is restored, which it would otherwise override
+    property bool filledOnLaunch: false
     default property alias windowContent: windowContentItem.data
 
-    objectName: "ApplicationWindow"
+    function showMinimizedWithSavePreviousState() {
+        bridge.showMinimizedWithSavePreviousState();
+    }
 
+    bottomPadding: 0
+    color: UiEngine.liteTheme.backgroundPrimaryColor
+    height: 800
+    leftPadding: 0
+    minimumHeight: 500
+    minimumWidth: 1050
+    objectName: "ApplicationWindow"
+    rightPadding: 0
     title: titleProvider.title
 
-    width: 1150
-    height: 800
-
-    minimumWidth: 1050
-    minimumHeight: 500
-
+    // The app runs under the merged title bar: no automatic padding for the title bar's safe area
+    topPadding: 0
     visible: false
-
-    color: ui.theme.backgroundPrimaryColor
+    width: 1150
 
     Component.onCompleted: {
-        ui.rootItem = root.contentItem
+        UiEngine.liteRootItem = root.contentItem;
         titleProvider.load()
+    }
+    onVisibleChanged: {
+        if (visible && !filledOnLaunch && UiEngine.liteIsMacOS) {
+            filledOnLaunch = true;
+            Qt.callLater(bridge.fillScreen);
+        }
     }
 
     MainWindowTitleProvider {
         id: titleProvider
     }
-
     MainWindowBridge {
         id: bridge
 
-        window: root
+        fileModified: titleProvider.fileModified
 
         //! NOTE These properties of QWindow (of which ApplicationWindow is derived)
         //!      are not available in QML, so we access them via MainWindowBridge
         filePath: titleProvider.filePath
-        fileModified: titleProvider.fileModified
+        window: root
     }
-
-    GraphicsTestObject {}
-
-    ToolTipProvider { }
-
-    ToursProvider { }
+    GraphicsTestObject {
+    }
+    ToolTipProvider {
+    }
 
     //! NOTE Need only create
     Shortcuts { }
@@ -82,14 +92,9 @@ ApplicationWindow {
         id: windowContentItem
         anchors.fill: parent
     }
-
     ToastProvider {
         id: toastProvider
 
         navigationOrder: 100000
-    }
-
-    function showMinimizedWithSavePreviousState() {
-        bridge.showMinimizedWithSavePreviousState()
     }
 }

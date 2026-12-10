@@ -22,7 +22,9 @@
 
 #pragma once
 
+#include <QObject>
 #include <qqmlintegration.h>
+#include <QPointF>
 
 #include "abstractnotationpaintview.h"
 
@@ -30,9 +32,22 @@ namespace mu::notation {
 class NotationPaintView : public AbstractNotationPaintView
 {
     Q_OBJECT
+    Q_PROPERTY(QPointF canvasMoveRequest READ canvasMoveRequest WRITE setCanvasMoveRequest FINAL)
+    Q_PROPERTY(QRectF liteViewport READ viewport_property NOTIFY viewportChanged FINAL)
     QML_ELEMENT
 
 public:
+    [[nodiscard]] auto canvasMoveRequest() const -> QPointF
+    {
+        return m_canvasMoveRequest;
+    }
+
+    void setCanvasMoveRequest(const QPointF& movement)
+    {
+        m_canvasMoveRequest = movement;
+        moveCanvas(movement.x(), movement.y());
+    }
+
     explicit NotationPaintView(QQuickItem* parent = nullptr);
 
 private:
@@ -44,6 +59,7 @@ private:
     void onMatrixChanged(const muse::draw::Transform& oldMatrix, const muse::draw::Transform& newMatrix,
                          bool overrideZoomType = true) override;
 
+    QPointF m_canvasMoveRequest;
     bool m_isLocalMatrixUpdate = false;
 };
 }
