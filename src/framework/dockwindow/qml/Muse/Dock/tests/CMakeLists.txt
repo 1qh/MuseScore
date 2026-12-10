@@ -1,0 +1,6 @@
+set(MODULE_TEST muse_dockwindow_qml_tests)
+set(MODULE_TEST_DEF MUSE_TEST_REGISTER=1)
+set(MODULE_TEST_INCLUDE ${MUSE_FRAMEWORK_SRC_PATH}/dockwindow)
+set(MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/docksize_tests.cpp)
+set(MODULE_TEST_LINK muse_dockwindow_qml muse_uicomponents_qml)
+include(SetupGTest)

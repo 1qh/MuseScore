@@ -20,13 +20,27 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <QMargins>
+#include <QList>
+#include <QWindow>
+#include <QVariant>
 #include "dockbase.h"
+#include <QSizeF>
+#include <algorithm>
+#include <functional>
+#include <tuple>
+#include <vector>
 
 #include <QRect>
+#include <QScreen>
 #include <QTimer>
 #include <QAction>
 
 #include "log.h"
+
+namespace muse::ui {
+class INavigationSection;
+}
 
 #include "modularity/ioc.h"
 #include "thirdparty/KDDockWidgets/src/DockWidgetQuick.h"
@@ -49,6 +63,61 @@ static bool sizeInRange(const QSize& size, const QSize& min, const QSize& max)
     bool heightInRange = size.height() >= min.height() && size.height() <= max.height();
 
     return widthInRange && heightInRange;
+}
+
+namespace {
+[[nodiscard]] auto itemSizeHint(const QQuickItem* item) -> QSizeF
+{
+    QSizeF size(item->implicitWidth(), item->implicitHeight());
+    const QVariant contentWidth = item->property("contentWidth");
+    const QVariant contentHeight = item->property("contentHeight");
+    if (size.width() <= 0 && contentWidth.isValid()) {
+        size.setWidth(contentWidth.toReal());
+    }
+    if (size.height() <= 0 && contentHeight.isValid()) {
+        size.setHeight(contentHeight.toReal());
+    }
+    return size;
+}
+
+[[nodiscard]] auto contentSizeHint(const QQuickItem* item) -> QSizeF
+{
+    using Frame = std::tuple<std::reference_wrapper<const QQuickItem>, QSizeF, QSizeF,
+                             decltype(item->childItems().size())>;
+    constexpr std::size_t CHILDREN_SIZE_INDEX = 2;
+    std::vector<Frame> pending;
+    pending.emplace_back(std::cref(*item), itemSizeHint(item), QSizeF {}, 0);
+    QSizeF result;
+    while (!pending.empty()) {
+        auto& [currentItem, size, childrenSize, childIndex] = pending.back();
+        const QList<QQuickItem*> children = currentItem.get().childItems();
+        if ((size.width() <= 0 || size.height() <= 0) && childIndex < children.size()) {
+            const QQuickItem* const child = children.at(childIndex);
+            ++childIndex;
+            if (child->isVisible()) {
+                pending.emplace_back(std::cref(*child), itemSizeHint(child), QSizeF {}, 0);
+            }
+            continue;
+        }
+        if (size.width() <= 0) {
+            size.setWidth(childrenSize.width());
+        }
+        if (size.height() <= 0) {
+            size.setHeight(childrenSize.height());
+        }
+        result = size;
+        const QQuickItem* const completed = &currentItem.get();
+        pending.pop_back();
+        if (!pending.empty()) {
+            auto& parentSize = std::get<CHILDREN_SIZE_INDEX>(pending.back());
+            const auto childX = std::max(decltype(completed->x()) {}, completed->x());
+            const auto childY = std::max(decltype(completed->y()) {}, completed->y());
+            parentSize.setWidth(std::max(parentSize.width(), result.width() + childX));
+            parentSize.setHeight(std::max(parentSize.height(), result.height() + childY));
+        }
+    }
+    return result;
+}
 }
 
 class DockWidgetImpl : public KDDockWidgets::DockWidgetQuick
@@ -221,6 +290,11 @@ bool DockBase::floatable() const
     return m_properties.floatable;
 }
 
+auto DockBase::defaultFloating() const -> bool
+{
+    return m_defaultFloating;
+}
+
 bool DockBase::floating() const
 {
     return m_floating;
@@ -341,6 +415,15 @@ void DockBase::setFloatable(bool floatable)
     emit floatableChanged();
 }
 
+void DockBase::setDefaultFloating(bool shouldFloat)
+{
+    if (m_defaultFloating == shouldFloat) {
+        return;
+    }
+    m_defaultFloating = shouldFloat;
+    emit defaultFloatingChanged();
+}
+
 void DockBase::setClosable(bool closable)
 {
     if (closable == m_properties.closable) {
@@ -435,6 +518,7 @@ void DockBase::init()
 
     applySizeConstraints();
     updateFloatingStatus();
+    QTimer::singleShot(0, this, &DockBase::fitContentOnFirstOpen);
 }
 
 void DockBase::deinit()
@@ -463,6 +547,27 @@ void DockBase::open()
     m_dockWidget->show();
 
     applySizeConstraints();
+    QTimer::singleShot(0, this, &DockBase::fitContentOnFirstOpen);
+}
+
+void DockBase::fitContentOnFirstOpen()
+{
+    if (!m_fitContentPending || !isOpen()) {
+        return;
+    }
+    m_fitContentPending = false;
+    if (m_dockWidget->floatingWindow() == nullptr) {
+        return;
+    }
+    const QQuickItem* content = m_dockWidget->widget();
+    if (content == nullptr) {
+        return;
+    }
+    const QSizeF hint = contentSizeHint(content);
+    const QSize fallback = m_defaultSize.expandedTo(QSize(300, 200));
+    const int width = hint.width() > 0 ? ceilSize(hint.width()) : fallback.width();
+    const int height = hint.height() > 0 ? ceilSize(hint.height()) : fallback.height();
+    resize(width, height);
 }
 
 void DockBase::close()
@@ -575,6 +680,20 @@ void DockBase::resize(int width, int height)
     width = qBound(m_minimumWidth, width, m_maximumWidth);
     height = qBound(m_minimumHeight, height, m_maximumHeight);
 
+    if (const auto* floatingWindow = m_dockWidget->floatingWindow();
+        floatingWindow != nullptr && floatingWindow->hasSingleDockWidget()) {
+        if (const QWindow* window = floatingWindow->windowHandle(); window != nullptr) {
+            if (const QScreen* screen = window->screen(); screen != nullptr) {
+                const QMargins margins = window->frameMargins();
+                const QSize available = screen->availableGeometry().size();
+                const int extraWidth = std::max(0, ceilSize(floatingWindow->width() - this->width()));
+                const int extraHeight = std::max(0, ceilSize(floatingWindow->height() - this->height()));
+                width = std::min(width, std::max(1, available.width() - extraWidth - margins.left() - margins.right()));
+                height = std::min(height, std::max(1, available.height() - extraHeight - margins.top() - margins.bottom()));
+            }
+        }
+    }
+
     QSize minSizeBackup = QSize(m_minimumWidth, m_minimumHeight);
     QSize maxSizeBackup = QSize(m_maximumWidth, m_maximumHeight);
 
@@ -597,6 +716,29 @@ void DockBase::resize(int width, int height)
     m_maximumHeight = maxSizeBackup.height();
 
     applySizeConstraints();
+
+    //! NOTE A floating window grows downward and rightward from where it stands, so after the native window takes its
+    //! new size it is moved back inside the screen's visible area
+    QTimer::singleShot(0, this, &DockBase::keepFloatingWindowOnScreen);
+}
+
+void DockBase::keepFloatingWindowOnScreen()
+{
+    const auto* floatingWindow = m_dockWidget != nullptr ? m_dockWidget->floatingWindow() : nullptr;
+    QWindow* window = floatingWindow != nullptr ? floatingWindow->windowHandle() : nullptr;
+    const QScreen* screen = window != nullptr ? window->screen() : nullptr;
+    if (screen == nullptr) {
+        return;
+    }
+    const QRect available = screen->availableGeometry();
+    const QRect frame = window->frameGeometry();
+    const int left = std::clamp(frame.left(), available.left(),
+                                std::max(available.left(), available.right() + 1 - frame.width()));
+    const int top = std::clamp(frame.top(), available.top(),
+                               std::max(available.top(), available.bottom() + 1 - frame.height()));
+    if (left != frame.left() || top != frame.top()) {
+        window->setFramePosition(QPoint(left, top));
+    }
 }
 
 muse::ui::INavigationSection* DockBase::navigationSection() const
@@ -670,6 +812,7 @@ void DockBase::componentComplete()
     connect(this, &DockBase::maximumSizeChanged, this, &DockBase::applySizeConstraints);
 
     m_defaultVisibility = isVisible();
+    m_defaultSize = preferredSize();
 }
 
 void DockBase::applySizeConstraints()

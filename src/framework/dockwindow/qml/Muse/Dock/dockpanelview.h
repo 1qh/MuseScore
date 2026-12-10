@@ -22,10 +22,17 @@
 
 #pragma once
 
+#include <QMetaObject>
+#include <QSizeF>
+#include <QObject>
+#include <QPointer>
+#include <qqmlintegration.h>
+
 #include "internal/dockbase.h"
 
 #include "uicomponents/qml/Muse/UiComponents/abstractmenumodel.h"
 
+class QQuickItem;
 class QQmlComponent;
 
 namespace muse::uicomponents {
@@ -43,6 +50,8 @@ class DockPanelView : public DockBase
         * contextMenuModel READ contextMenuModel WRITE setContextMenuModel NOTIFY contextMenuModelChanged)
     Q_PROPERTY(QQmlComponent * titleBar READ titleBar WRITE setTitleBar NOTIFY titleBarChanged)
     Q_PROPERTY(QQmlComponent * toolbarComponent READ toolbarComponent WRITE setToolbarComponent NOTIFY toolbarComponentChanged)
+    Q_PROPERTY(QQuickItem * sizingContent READ sizingContent WRITE setSizingContent NOTIFY sizingContentChanged FINAL)
+    Q_PROPERTY(QSizeF naturalContentSize READ naturalContentSize NOTIFY naturalContentSizeChanged FINAL)
 
     QML_ELEMENT
 
@@ -54,6 +63,8 @@ public:
     uicomponents::AbstractMenuModel* contextMenuModel() const;
     QQmlComponent* titleBar() const;
     QQmlComponent* toolbarComponent() const;
+    auto sizingContent() const -> QQuickItem*;
+    auto naturalContentSize() const -> QSizeF;
 
     bool isTabAllowed(const DockPanelView* tab) const;
     void addPanelAsTab(DockPanelView* tab);
@@ -64,16 +75,20 @@ public slots:
     void setContextMenuModel(uicomponents::AbstractMenuModel* model);
     void setTitleBar(QQmlComponent* titleBar);
     void setToolbarComponent(QQmlComponent* component);
+    void setSizingContent(QQuickItem* content);
 
 signals:
     void groupNameChanged();
     void contextMenuModelChanged();
     void titleBarChanged();
     void toolbarComponentChanged();
+    void sizingContentChanged();
+    void naturalContentSizeChanged();
 
     void panelShown();
 
 private:
+    void notifySizingContentChanged();
     void componentComplete() override;
 
     QString m_groupName;
@@ -82,5 +97,9 @@ private:
     DockPanelMenuModel* m_menuModel = nullptr;
     QQmlComponent* m_titleBar = nullptr;
     QQmlComponent* m_toolbarComponent = nullptr;
+    QPointer<QQuickItem> m_sizingContent;
+    QMetaObject::Connection m_widthConnection;
+    QMetaObject::Connection m_heightConnection;
+    QMetaObject::Connection m_destroyConnection;
 };
 }

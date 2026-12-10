@@ -27,13 +27,31 @@ DockPanelView {
     id: root
 
     default property alias contentComponent : contentLoader.sourceComponent
+    property bool fitFloatingContent: false
+    readonly property Item loadedContent: contentLoader.item as Item
+    required navigationSection
 
-    navigationSection: Boolean(contentLoader.item) && Boolean(contentLoader.item.navigationSection) ?
-                           contentLoader.item.navigationSection : null
+    function fitContent() {
+        if (!fitFloatingContent || !floating || !visible || !loadedContent) {
+            return;
+        }
+        const size = naturalContentSize;
+        if (size.width > 0 && size.height > 0) {
+            resize(Math.ceil(size.width), Math.ceil(size.height));
+        }
+    }
+
+    sizingContent: loadedContent
+
+    onFloatingChanged: Qt.callLater(root.fitContent)
+    onNaturalContentSizeChanged: Qt.callLater(root.fitContent)
+    onPanelShown: Qt.callLater(root.fitContent)
 
     Loader {
         id: contentLoader
 
         active: root.visible && root.inited
+
+        onLoaded: Qt.callLater(root.fitContent)
     }
 }

@@ -20,7 +20,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <QQuickItem>
+#include <QObject>
+#include <QSizeF>
 #include "dockpanelview.h"
+
 
 #include "thirdparty/KDDockWidgets/src/DockWidgetQuick.h"
 #include "thirdparty/KDDockWidgets/src/private/Frame_p.h"
@@ -40,6 +44,42 @@ using namespace muse::actions;
 
 static const QString SET_DOCK_OPEN_ACTION_CODE = "dock-set-open";
 static const QString TOGGLE_FLOATING_ACTION_CODE = "dock-toggle-floating";
+
+auto DockPanelView::sizingContent() const -> QQuickItem*
+{
+    return m_sizingContent.data();
+}
+
+auto DockPanelView::naturalContentSize() const -> QSizeF
+{
+    if (m_sizingContent.isNull()) {
+        return { 0, 0 };
+    }
+    return { m_sizingContent->implicitWidth(), m_sizingContent->implicitHeight() };
+}
+
+void DockPanelView::notifySizingContentChanged()
+{
+    sizingContentChanged();
+    naturalContentSizeChanged();
+}
+
+void DockPanelView::setSizingContent(QQuickItem* content)
+{
+    if (m_sizingContent == content) {
+        return;
+    }
+    QObject::disconnect(m_widthConnection);
+    QObject::disconnect(m_heightConnection);
+    QObject::disconnect(m_destroyConnection);
+    m_sizingContent = content;
+    if (content != nullptr) {
+        m_widthConnection = connect(content, &QQuickItem::implicitWidthChanged, this, &DockPanelView::naturalContentSizeChanged);
+        m_heightConnection = connect(content, &QQuickItem::implicitHeightChanged, this, &DockPanelView::naturalContentSizeChanged);
+        m_destroyConnection = connect(content, &QObject::destroyed, this, &DockPanelView::notifySizingContentChanged);
+    }
+    notifySizingContentChanged();
+}
 
 class DockPanelView::DockPanelMenuModel : public muse::uicomponents::AbstractMenuModel
 {
@@ -276,6 +316,10 @@ bool DockPanelView::isTabAllowed(const DockPanelView* tab) const
     }
 
     if (tab == this) {
+        return false;
+    }
+
+    if (tab->defaultFloating() && !tab->isOpen()) {
         return false;
     }
 
