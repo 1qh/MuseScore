@@ -22,12 +22,15 @@
 
 #pragma once
 
+#include <functional>
+
 #if (defined (_MSCVER) || defined (_MSC_VER))
 #pragma warning(push)
 #pragma warning(disable: 4244)
 #endif
 
 extern "C" {
+#include "thirdparty/ffmpeg/v4/libavcodec/codec.h"
 #include "thirdparty/ffmpeg/v4/libavcodec/avcodec.h"
 #include "thirdparty/ffmpeg/v4/libavformat/avformat.h"
 #include "thirdparty/ffmpeg/v4/libswscale/swscale.h"
@@ -85,6 +88,15 @@ public:
     // libavcodec
     AVCodecContext*(*avcodec_alloc_context3)(const AVCodec* codec) = nullptr;
     const AVCodec*(*avcodec_find_encoder)(AVCodecID id) = nullptr;
+    [[nodiscard]] auto findEncoderByName(const char* name) const -> const AVCodec*
+    {
+        return m_findEncoderByName(name);
+    }
+
+private:
+    using EncoderByName = const AVCodec * (const char*);
+    std::function<EncoderByName> m_findEncoderByName;
+public:
     const AVCodec*(*avcodec_find_decoder)(AVCodecID id) = nullptr;
     void (*avcodec_free_context)(AVCodecContext** avctx) = nullptr;
     int (*avcodec_open2)(AVCodecContext* avctx, const AVCodec* codec, AVDictionary** options) = nullptr;

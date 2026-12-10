@@ -20,6 +20,10 @@
 
 muse_create_module(muse_media ALIAS muse::media NO_PCH NO_UNITY)
 
+find_package(Boost REQUIRED CONFIG)
+target_compile_definitions(muse_media PRIVATE BOOST_DLL_USE_STD_FS)
+target_link_libraries(muse_media PRIVATE Boost::headers)
+
 target_sources(muse_media PRIVATE
     mediamodule.cpp
     mediamodule.h

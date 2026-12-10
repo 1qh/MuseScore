@@ -20,7 +20,13 @@
  * along with this program; if not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "thirdparty/kors_logger/src/logstream.h"
 #include "ffmpeglibhandler.h"
+
+#include <boost/dll/import.hpp>
+#include <boost/dll/runtime_symbol_info.hpp>
+#include <functional>
+#include <system_error>
 
 #include "io/fileinfo.h"
 #include "global/dlib.h"
@@ -87,6 +93,20 @@ bool FFmpegLibHandler::loadApi()
     RESOLVE_FROM(m_avCodecLibrary, av_packet_rescale_ts);
     RESOLVE_FROM(m_avCodecLibrary, avcodec_alloc_context3);
     RESOLVE_FROM(m_avCodecLibrary, avcodec_find_encoder);
+    auto* const encoderByNameSymbol = getSymbol(m_avCodecLibrary, "avcodec_find_encoder_by_name");
+    if (encoderByNameSymbol == nullptr) {
+        LOGW() << "FFmpeg: missing symbol avcodec_find_encoder_by_name";
+        clearFunctions();
+        return false;
+    }
+    try {
+        const auto libraryPath = boost::dll::symbol_location_ptr(encoderByNameSymbol);
+        m_findEncoderByName = boost::dll::import_symbol<EncoderByName>(libraryPath, "avcodec_find_encoder_by_name");
+    } catch (const std::system_error& error) {
+        LOGW() << "FFmpeg: encoder lookup failed: " << error.what();
+        clearFunctions();
+        return false;
+    }
     RESOLVE_FROM(m_avCodecLibrary, avcodec_find_decoder);
     RESOLVE_FROM(m_avCodecLibrary, avcodec_free_context);
     RESOLVE_FROM(m_avCodecLibrary, avcodec_open2);
@@ -206,6 +226,7 @@ void FFmpegLibHandler::clearFunctions()
     avio_context_free = nullptr;
     avcodec_alloc_context3 = nullptr;
     avcodec_find_encoder = nullptr;
+    m_findEncoderByName = nullptr;
     avcodec_find_decoder = nullptr;
     avcodec_free_context = nullptr;
     avcodec_open2 = nullptr;
