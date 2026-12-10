@@ -20,10 +20,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "paint.h"
+#include "global/containers.h"
+#include "engraving/types/types.h"
 
 #include "draw/painter.h"
 #include "dom/score.h"
 #include "dom/page.h"
+#include "dom/system.h"
 #include "dom/engravingitem.h"
 
 #include "tdraw.h"
@@ -146,13 +149,18 @@ void Paint::paintScore(Painter* painter, Score* score, const IScoreRenderer::Sco
             }
 
             std::vector<EngravingItem*> elements = page->items(drawRect.translated(-pagePos));
+            if (opt.onlySystem != nullptr) {
+                muse::remove_if(elements, [&opt](const EngravingItem* item) -> bool {
+                    return item->findAncestor(ElementType::SYSTEM) != opt.onlySystem;
+                });
+            }
             paintItems(*painter, elements, opt);
 
             if (disableClipping) {
                 painter->setClipping(false);
             }
 
-            if (!opt.isPrinting) {
+            if (!opt.isPrinting && opt.onlySystem == nullptr) {
                 DebugPaint::paintPageDebug(*painter, page, elements);
             }
 

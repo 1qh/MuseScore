@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "mpe/mpetypes.h"
 #include "mpe/events.h"
 
 #include "renderingcontext.h"
@@ -57,7 +58,7 @@ public:
 
     void renderCountIn(const Score* score, const int tick, const muse::mpe::timestamp_t actualTimestamp,
                        const muse::mpe::ArticulationsProfilePtr profile, muse::mpe::PlaybackEventsMap& result,
-                       muse::mpe::duration_t& countInDuration) const;
+                       muse::mpe::duration_t& countInDuration, bool fullMeasureOnly = false) const;
 
 private:
     void renderNoteEvents(const Chord* chord, const int tickPositionOffset, const muse::mpe::ArticulationsProfilePtr profile,

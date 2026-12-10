@@ -20,9 +20,26 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "engraving/dom/engravingitem.h"
+#include <QString>
+#include "engraving/dom/masterscore.h"
 #include <gtest/gtest.h>
+#include "engraving/dom/engravingobject.h"
+#include "engraving/dom/score.h"
+#include "engraving/dom/segment.h"
+#include "engraving/types/constants.h"
+#include "engraving/types/types.h"
+#include "midi/miditypes.h"
+#include "modularity/ioc.h"
+#include "mpe/events.h"
+#include "mpe/mpetypes.h"
+#include <utility>
+#include <variant>
+#include <vector>
 #include <gmock/gmock.h>
 #include <limits>
+#include <map>
+#include "testing/testregistry.h"
 #include <memory>
 
 #include "async/asyncable.h"
@@ -52,22 +69,26 @@ static constexpr duration_t QUARTER_NOTE_DURATION = 500000; // duration in micro
 static constexpr duration_t HALF_NOTE_DURATION = QUARTER_NOTE_DURATION * 2; // duration in microseconds for 1/2 120BPM
 static constexpr duration_t WHOLE_NOTE_DURATION = QUARTER_NOTE_DURATION * 4; // duration in microseconds for 4/4 120BPM
 
-static mpe::NoteEvent makeNoteEventWithPitchLevel(timestamp_t actualTimestamp, duration_t actualDuration, pitch_level_t pitchLevel)
+namespace {
+using NoteTiming = std::pair<timestamp_t, duration_t>;
+
+auto makeNoteEventWithPitchLevel(NoteTiming timing, int pitchLevel) -> mpe::NoteEvent
 {
     ArrangementContext arrangement;
-    arrangement.actualTimestamp = actualTimestamp;
-    arrangement.actualDuration = actualDuration;
+    arrangement.actualTimestamp = timing.first;
+    arrangement.actualDuration = timing.second;
 
     PitchContext pitch;
-    pitch.nominalPitchLevel = pitchLevel;
+    pitch.nominalPitchLevel = static_cast<pitch_level_t>(pitchLevel);
 
-    return mpe::NoteEvent(std::move(arrangement), std::move(pitch), ExpressionContext {});
+    return mpe::NoteEvent(ArrangementContext { arrangement }, std::move(pitch), ExpressionContext {});
 }
 
-static mpe::NoteEvent makeNoteEvent(timestamp_t actualTimestamp, duration_t actualDuration, int midiPitch)
+auto makeNoteEvent(NoteTiming timing, int midiPitch) -> mpe::NoteEvent
 {
-    return makeNoteEventWithPitchLevel(actualTimestamp, actualDuration,
+    return makeNoteEventWithPitchLevel(timing,
                                        (midiPitch - ZERO_PITCH_LEVEL_MIDI_EQUIVALENT) * PITCH_LEVEL_STEP);
+}
 }
 
 class Engraving_PlaybackModelTests : public ::testing::Test, public muse::async::Asyncable
@@ -106,154 +127,236 @@ protected:
     std::shared_ptr<NiceMock<ArticulationProfilesRepositoryMock> > m_repositoryMock = nullptr;
 };
 
-TEST(Engraving_PlaybackNoteIndexTests, UsesActualTimingAndSemiOpenIntervals)
+namespace {
+constexpr timestamp_t NOTE_START = 100;
+constexpr timestamp_t IGNORED_EVENT_KEY = 999999;
+constexpr duration_t LONG_NOTE_DURATION = 6000000;
+constexpr duration_t SHORT_NOTE_DURATION = 20;
+constexpr duration_t LIMIT_DISTANCE = 5;
+constexpr int MIDI_C4 = 60;
+constexpr int MIDI_C_SHARP4 = 61;
+constexpr int MIDI_D4 = 62;
+constexpr int MIDI_D_SHARP4 = 63;
+constexpr int MIDI_E4 = 64;
+constexpr int MIDI_F4 = 65;
+constexpr int MIDI_C5 = 72;
+constexpr int MIDI_E2 = 40;
+constexpr int MIDI_F2 = 41;
+constexpr int MIDI_F_SHARP2 = 42;
+constexpr int MIDI_PITCH_COUNT = 128;
+constexpr int BELOW_HALF_STEP = 24;
+constexpr int HALF_STEP = 25;
+constexpr int ABOVE_HALF_STEP = 30;
+
+class UsesActualTimingAndSemiOpenIntervals final : public ::testing::Test
 {
-    PlaybackEventsMap events;
-    events[999999].push_back(makeNoteEvent(100, 6000000, 64));
-    events[0].push_back(makeNoteEvent(-100, 200, 63));
+    void TestBody() override
+    {
+        PlaybackEventsMap events;
+        events.insert_or_assign(IGNORED_EVENT_KEY, PlaybackEventList { makeNoteEvent({ NOTE_START, LONG_NOTE_DURATION }, MIDI_E4) });
+        events.insert_or_assign(0, PlaybackEventList { makeNoteEvent({ -NOTE_START, NOTE_START * 2 }, MIDI_D_SHARP4) });
 
-    PlaybackNoteIndex index;
-    index.add(events);
-    index.finalize();
+        PlaybackNoteIndex index;
+        index.add(events);
+        index.finalize();
 
-    EXPECT_TRUE(index.activePitches(-101).empty());
-    EXPECT_EQ(index.activePitches(-100), std::vector<muse::midi::note_idx_t>({ 63 }));
-    EXPECT_EQ(index.activePitches(99), std::vector<muse::midi::note_idx_t>({ 63 }));
-    EXPECT_EQ(index.activePitches(100), std::vector<muse::midi::note_idx_t>({ 64 }));
-    EXPECT_EQ(index.activePitches(3000000), std::vector<muse::midi::note_idx_t>({ 64 }));
-    EXPECT_TRUE(index.activePitches(6000100).empty());
+        EXPECT_TRUE(index.activePitches(-NOTE_START - 1).empty());
+        EXPECT_EQ(index.activePitches(-NOTE_START), std::vector<muse::midi::note_idx_t>({ MIDI_D_SHARP4 }));
+        EXPECT_EQ(index.activePitches(NOTE_START - 1), std::vector<muse::midi::note_idx_t>({ MIDI_D_SHARP4 }));
+        EXPECT_EQ(index.activePitches(NOTE_START), std::vector<muse::midi::note_idx_t>({ MIDI_E4 }));
+        EXPECT_EQ(index.activePitches(LONG_NOTE_DURATION / 2), std::vector<muse::midi::note_idx_t>({ MIDI_E4 }));
+        EXPECT_TRUE(index.activePitches(LONG_NOTE_DURATION + NOTE_START).empty());
+    }
+};
+
+class UsesNearestSoundingPianoKeyBeforeValidatingMidiRange final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        PlaybackEventsMap events;
+        constexpr int C4_LEVEL = (MIDI_C4 - ZERO_PITCH_LEVEL_MIDI_EQUIVALENT) * PITCH_LEVEL_STEP;
+        constexpr int TOP_KEY_LEVEL = (MIDI_PITCH_COUNT - 1 - ZERO_PITCH_LEVEL_MIDI_EQUIVALENT) * PITCH_LEVEL_STEP;
+        constexpr int BOTTOM_KEY_LEVEL = -ZERO_PITCH_LEVEL_MIDI_EQUIVALENT * PITCH_LEVEL_STEP;
+        events.insert_or_assign(0, PlaybackEventList {
+                makeNoteEventWithPitchLevel({ 0, NOTE_START }, C4_LEVEL + BELOW_HALF_STEP),
+                makeNoteEventWithPitchLevel({ 0, NOTE_START }, C4_LEVEL + HALF_STEP),
+                makeNoteEventWithPitchLevel({ 0, NOTE_START }, C4_LEVEL + ABOVE_HALF_STEP),
+                makeNoteEventWithPitchLevel({ 0, NOTE_START }, TOP_KEY_LEVEL + ABOVE_HALF_STEP),
+                makeNoteEventWithPitchLevel({ 0, NOTE_START }, BOTTOM_KEY_LEVEL - ABOVE_HALF_STEP),
+            });
+
+        PlaybackNoteIndex index;
+        index.add(events);
+        index.finalize();
+
+        EXPECT_EQ(index.activePitches(0), std::vector<muse::midi::note_idx_t>({ MIDI_C4, MIDI_C_SHARP4 }));
+    }
+};
+
+class MergesDuplicateAndAdjacentIntervals final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        PlaybackEventsMap firstTrack;
+        firstTrack.insert_or_assign(0, PlaybackEventList {
+                makeNoteEvent({ 0, NOTE_START }, MIDI_C5),
+                makeNoteEvent({ SHORT_NOTE_DURATION, SHORT_NOTE_DURATION }, MIDI_C5),
+                makeNoteEvent({ 0, NOTE_START * 3 }, MIDI_C4),
+            });
+
+        PlaybackEventsMap secondTrack;
+        secondTrack.insert_or_assign(NOTE_START, PlaybackEventList { makeNoteEvent({ NOTE_START, NOTE_START }, MIDI_C5) });
+        secondTrack.insert_or_assign(NOTE_START * 2, PlaybackEventList { makeNoteEvent({ NOTE_START* 2, NOTE_START }, MIDI_C5) });
+        secondTrack.insert_or_assign(0, PlaybackEventList { makeNoteEvent({ 0, NOTE_START * 3 }, MIDI_C4) });
+
+        PlaybackNoteIndex index;
+        index.add(firstTrack);
+        index.add(secondTrack);
+        index.finalize();
+
+        EXPECT_EQ(index.activePitches(NOTE_START + (NOTE_START / 2)), std::vector<muse::midi::note_idx_t>({ MIDI_C4, MIDI_C5 }));
+        EXPECT_TRUE(index.activePitches(NOTE_START * 3).empty());
+    }
+};
+
+class HandlesInfiniteAndOverflowingDurations final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        constexpr timestamp_t MAX_TIMESTAMP = std::numeric_limits<timestamp_t>::max();
+
+        PlaybackEventsMap events;
+        events.insert_or_assign(0, PlaybackEventList {
+                makeNoteEvent({ LIMIT_DISTANCE* 2, INFINITE_DURATION }, MIDI_E2),
+                makeNoteEvent({ MAX_TIMESTAMP - LIMIT_DISTANCE, LIMIT_DISTANCE * 2 }, MIDI_F2),
+                makeNoteEvent({ MAX_TIMESTAMP - LIMIT_DISTANCE, LIMIT_DISTANCE }, MIDI_F_SHARP2),
+            });
+
+        PlaybackNoteIndex index;
+        index.add(events);
+        index.finalize();
+
+        EXPECT_EQ(index.activePitches(MAX_TIMESTAMP - 1), std::vector<muse::midi::note_idx_t>({ MIDI_E2, MIDI_F2, MIDI_F_SHARP2 }));
+        EXPECT_EQ(index.activePitches(MAX_TIMESTAMP), std::vector<muse::midi::note_idx_t>({ MIDI_E2 }));
+    }
+};
+
+class SkipsInvalidEvents final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        PlaybackEventsMap events;
+        events.insert_or_assign(0, PlaybackEventList {
+                std::monostate {},
+                makeNoteEvent({ 0, NOTE_START }, -1),
+                makeNoteEvent({ 0, NOTE_START }, MIDI_PITCH_COUNT),
+                makeNoteEvent({ 0, 0 }, MIDI_C4),
+                makeNoteEvent({ 0, -1 }, MIDI_C_SHARP4),
+                makeNoteEvent({ 0, NOTE_START }, MIDI_D4),
+            });
+
+        PlaybackNoteIndex index;
+        index.add(events);
+        index.finalize();
+
+        EXPECT_EQ(index.activePitches(0), std::vector<muse::midi::note_idx_t>({ MIDI_D4 }));
+    }
+};
+
+void expectActivePitches(const PlaybackModel& model, const InstrumentTrackIdSet& tracks,
+                         const std::vector<muse::midi::note_idx_t>& expected)
+{
+    EXPECT_EQ(model.activePlaybackPitches(0, tracks), expected);
 }
 
-TEST(Engraving_PlaybackNoteIndexTests, UsesNearestSoundingPianoKeyBeforeValidatingMidiRange)
+class ActivePlaybackPitchesFiltersTracksAndSurvivesReload final : public Engraving_PlaybackModelTests
 {
-    PlaybackEventsMap events;
-    events[0].push_back(makeNoteEventWithPitchLevel(0, 100, (48 * PITCH_LEVEL_STEP) + 24)); // MIDI 60.48 -> 60
-    events[0].push_back(makeNoteEventWithPitchLevel(0, 100, (48 * PITCH_LEVEL_STEP) + 25)); // MIDI 60.5 -> 61
-    events[0].push_back(makeNoteEventWithPitchLevel(0, 100, (48 * PITCH_LEVEL_STEP) + 30)); // MIDI 60.6 -> 61
-    events[0].push_back(makeNoteEventWithPitchLevel(0, 100, (115 * PITCH_LEVEL_STEP) + 30)); // MIDI 127.6 -> invalid
-    events[0].push_back(makeNoteEventWithPitchLevel(0, 100, (-12 * PITCH_LEVEL_STEP) - 30)); // MIDI -0.6 -> invalid
+    void TestBody() override
+    {
+        Score* score = ScoreRW::readScore(PLAYBACK_MODEL_TEST_FILES_DIR + "repeat_range/repeat_range.mscx");
 
-    PlaybackNoteIndex index;
-    index.add(events);
-    index.finalize();
+        ASSERT_TRUE(score);
+        ASSERT_EQ(score->parts().size(), 1);
 
-    EXPECT_EQ(index.activePitches(0), std::vector<muse::midi::note_idx_t>({ 60, 61 }));
+        const Part* part = score->parts().front();
+        ASSERT_TRUE(part);
+
+        m_defaultProfile->setPattern(ArticulationType::Standard, buildTestArticulationPattern());
+        EXPECT_CALL(*m_repositoryMock, defaultProfile(_)).WillRepeatedly(Return(m_defaultProfile));
+
+        PlaybackModel model(modularity::globalCtx());
+        model.profilesRepository.set(m_repositoryMock);
+        model.load(score);
+
+        const InstrumentTrackIdSet includedTracks = part->instrumentTrackIdSet();
+        expectActivePitches(model, includedTracks, { MIDI_F4 });
+        expectActivePitches(model, {}, {});
+        expectActivePitches(model, { model.metronomeTrackId() }, {});
+        expectActivePitches(model, includedTracks, { MIDI_F4 });
+
+        model.reload();
+
+        expectActivePitches(model, includedTracks, { MIDI_F4 });
+    }
+};
+
+class ScoreChangeInvalidatesActivePlaybackPitches final : public Engraving_PlaybackModelTests
+{
+    void TestBody() override
+    {
+        Score* score = ScoreRW::readScore(PLAYBACK_MODEL_TEST_FILES_DIR + "repeat_range/repeat_range.mscx");
+
+        ASSERT_TRUE(score);
+        m_defaultProfile->setPattern(ArticulationType::Standard, buildTestArticulationPattern());
+        EXPECT_CALL(*m_repositoryMock, defaultProfile(_)).WillRepeatedly(Return(m_defaultProfile));
+
+        PlaybackModel model(modularity::globalCtx());
+        model.profilesRepository.set(m_repositoryMock);
+        model.load(score);
+
+        const InstrumentTrackIdSet includedTracks = score->parts().front()->instrumentTrackIdSet();
+        expectActivePitches(model, includedTracks, { MIDI_F4 });
+
+        const Segment* firstSegment = score->firstMeasure()->first(SegmentType::ChordRest);
+        ASSERT_TRUE(firstSegment);
+
+        Chord* firstChord = toChord(firstSegment->element(0));
+        ASSERT_TRUE(firstChord);
+        score->deleteItem(firstChord);
+
+        ScoreChanges changes;
+        changes.tickFrom = 0;
+        changes.tickTo = Constants::DIVISION;
+        changes.staffIdxFrom = 0;
+        changes.staffIdxTo = 0;
+        changes.changedTypes = { ElementType::NOTE };
+        score->changesChannel().send(changes);
+
+        EXPECT_TRUE(model.activePlaybackPitches(0, includedTracks).empty());
+    }
+};
 }
 
-TEST(Engraving_PlaybackNoteIndexTests, MergesDuplicateAndAdjacentIntervals)
+void muse::testregistry::registerTests()
 {
-    PlaybackEventsMap firstTrack;
-    firstTrack[0].push_back(makeNoteEvent(0, 100, 72));
-    firstTrack[0].push_back(makeNoteEvent(20, 20, 72));
-    firstTrack[0].push_back(makeNoteEvent(0, 300, 60));
-
-    PlaybackEventsMap secondTrack;
-    secondTrack[100].push_back(makeNoteEvent(100, 100, 72));
-    secondTrack[200].push_back(makeNoteEvent(200, 100, 72));
-    secondTrack[0].push_back(makeNoteEvent(0, 300, 60));
-
-    PlaybackNoteIndex index;
-    index.add(firstTrack);
-    index.add(secondTrack);
-    index.finalize();
-
-    EXPECT_EQ(index.activePitches(150), std::vector<muse::midi::note_idx_t>({ 60, 72 }));
-    EXPECT_TRUE(index.activePitches(300).empty());
-}
-
-TEST(Engraving_PlaybackNoteIndexTests, HandlesInfiniteAndOverflowingDurations)
-{
-    constexpr timestamp_t MAX_TIMESTAMP = std::numeric_limits<timestamp_t>::max();
-
-    PlaybackEventsMap events;
-    events[0].push_back(makeNoteEvent(10, INFINITE_DURATION, 40));
-    events[0].push_back(makeNoteEvent(MAX_TIMESTAMP - 5, 10, 41));
-    events[0].push_back(makeNoteEvent(MAX_TIMESTAMP - 5, 5, 42));
-
-    PlaybackNoteIndex index;
-    index.add(events);
-    index.finalize();
-
-    EXPECT_EQ(index.activePitches(MAX_TIMESTAMP - 1), std::vector<muse::midi::note_idx_t>({ 40, 41, 42 }));
-    EXPECT_EQ(index.activePitches(MAX_TIMESTAMP), std::vector<muse::midi::note_idx_t>({ 40 }));
-}
-
-TEST(Engraving_PlaybackNoteIndexTests, SkipsInvalidEvents)
-{
-    PlaybackEventsMap events;
-    events[0].push_back(std::monostate {});
-    events[0].push_back(makeNoteEvent(0, 100, -1));
-    events[0].push_back(makeNoteEvent(0, 100, 128));
-    events[0].push_back(makeNoteEvent(0, 0, 60));
-    events[0].push_back(makeNoteEvent(0, -1, 61));
-    events[0].push_back(makeNoteEvent(0, 100, 62));
-
-    PlaybackNoteIndex index;
-    index.add(events);
-    index.finalize();
-
-    EXPECT_EQ(index.activePitches(0), std::vector<muse::midi::note_idx_t>({ 62 }));
-}
-
-TEST_F(Engraving_PlaybackModelTests, ActivePlaybackPitchesFiltersTracksAndSurvivesReload)
-{
-    Score* score = ScoreRW::readScore(PLAYBACK_MODEL_TEST_FILES_DIR + "repeat_range/repeat_range.mscx");
-
-    ASSERT_TRUE(score);
-    ASSERT_EQ(score->parts().size(), 1);
-
-    const Part* part = score->parts().front();
-    ASSERT_TRUE(part);
-
-    m_defaultProfile->setPattern(ArticulationType::Standard, buildTestArticulationPattern());
-    EXPECT_CALL(*m_repositoryMock, defaultProfile(_)).WillRepeatedly(Return(m_defaultProfile));
-
-    PlaybackModel model(modularity::globalCtx());
-    model.profilesRepository.set(m_repositoryMock);
-    model.load(score);
-
-    const InstrumentTrackIdSet includedTracks = part->instrumentTrackIdSet();
-    EXPECT_EQ(model.activePlaybackPitches(0, includedTracks), std::vector<muse::midi::note_idx_t>({ 65 }));
-    EXPECT_TRUE(model.activePlaybackPitches(0, {}).empty());
-    EXPECT_TRUE(model.activePlaybackPitches(0, { model.metronomeTrackId() }).empty());
-    EXPECT_EQ(model.activePlaybackPitches(0, includedTracks), std::vector<muse::midi::note_idx_t>({ 65 }));
-
-    model.reload();
-
-    EXPECT_EQ(model.activePlaybackPitches(0, includedTracks), std::vector<muse::midi::note_idx_t>({ 65 }));
-}
-
-TEST_F(Engraving_PlaybackModelTests, ScoreChangeInvalidatesActivePlaybackPitches)
-{
-    Score* score = ScoreRW::readScore(PLAYBACK_MODEL_TEST_FILES_DIR + "repeat_range/repeat_range.mscx");
-
-    ASSERT_TRUE(score);
-    m_defaultProfile->setPattern(ArticulationType::Standard, buildTestArticulationPattern());
-    EXPECT_CALL(*m_repositoryMock, defaultProfile(_)).WillRepeatedly(Return(m_defaultProfile));
-
-    PlaybackModel model(modularity::globalCtx());
-    model.profilesRepository.set(m_repositoryMock);
-    model.load(score);
-
-    const InstrumentTrackIdSet includedTracks = score->parts().front()->instrumentTrackIdSet();
-    EXPECT_EQ(model.activePlaybackPitches(0, includedTracks), std::vector<muse::midi::note_idx_t>({ 65 }));
-
-    Segment* firstSegment = score->firstMeasure()->first(SegmentType::ChordRest);
-    ASSERT_TRUE(firstSegment);
-
-    Chord* firstChord = toChord(firstSegment->element(0));
-    ASSERT_TRUE(firstChord);
-    score->deleteItem(firstChord);
-
-    ScoreChanges changes;
-    changes.tickFrom = 0;
-    changes.tickTo = 480;
-    changes.staffIdxFrom = 0;
-    changes.staffIdxTo = 0;
-    changes.changedTypes = { ElementType::NOTE };
-    score->changesChannel().send(changes);
-
-    EXPECT_TRUE(model.activePlaybackPitches(0, includedTracks).empty());
+    ::testing::RegisterTest("Engraving_PlaybackNoteIndexTests", "UsesActualTimingAndSemiOpenIntervals", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<UsesActualTimingAndSemiOpenIntervals, ::testing::Test>);
+    ::testing::RegisterTest("Engraving_PlaybackNoteIndexTests", "UsesNearestSoundingPianoKeyBeforeValidatingMidiRange", nullptr, nullptr,
+                            __FILE__, __LINE__,
+                            muse::testregistry::createCase<UsesNearestSoundingPianoKeyBeforeValidatingMidiRange, ::testing::Test>);
+    ::testing::RegisterTest("Engraving_PlaybackNoteIndexTests", "MergesDuplicateAndAdjacentIntervals", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<MergesDuplicateAndAdjacentIntervals, ::testing::Test>);
+    ::testing::RegisterTest("Engraving_PlaybackNoteIndexTests", "HandlesInfiniteAndOverflowingDurations", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<HandlesInfiniteAndOverflowingDurations, ::testing::Test>);
+    ::testing::RegisterTest("Engraving_PlaybackNoteIndexTests", "SkipsInvalidEvents", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<SkipsInvalidEvents, ::testing::Test>);
+    ::testing::RegisterTest("Engraving_PlaybackModelTests", "ActivePlaybackPitchesFiltersTracksAndSurvivesReload", nullptr, nullptr,
+                            __FILE__, __LINE__,
+                            muse::testregistry::createCase<ActivePlaybackPitchesFiltersTracksAndSurvivesReload,
+                                                           Engraving_PlaybackModelTests>);
+    ::testing::RegisterTest("Engraving_PlaybackModelTests", "ScoreChangeInvalidatesActivePlaybackPitches", nullptr, nullptr,
+                            __FILE__, __LINE__,
+                            muse::testregistry::createCase<ScoreChangeInvalidatesActivePlaybackPitches, Engraving_PlaybackModelTests>);
 }
 
 /**
@@ -410,11 +513,11 @@ TEST_F(Engraving_PlaybackModelTests, Repeat_And_Tremolo)
     EXPECT_EQ(timestampCount, expectedSizePerTimestamp.size());
 
     const InstrumentTrackIdSet includedTracks = part->instrumentTrackIdSet();
-    const timestamp_t postRepeatTremoloStart = 8 * 2 * QUARTER_NOTE_DURATION;
+    const timestamp_t postRepeatTremoloStart = QUARTER_NOTE_DURATION * 8 * 2;
     EXPECT_EQ(model.activePlaybackPitches(postRepeatTremoloStart, includedTracks), std::vector<muse::midi::note_idx_t>({ 72 }));
-    EXPECT_EQ(model.activePlaybackPitches(postRepeatTremoloStart + QUARTER_NOTE_DURATION / 32, includedTracks),
+    EXPECT_EQ(model.activePlaybackPitches(postRepeatTremoloStart + (QUARTER_NOTE_DURATION / 32), includedTracks),
               std::vector<muse::midi::note_idx_t>({ 72 }));
-    EXPECT_TRUE(model.activePlaybackPitches(postRepeatTremoloStart + 2 * QUARTER_NOTE_DURATION, includedTracks).empty());
+    EXPECT_TRUE(model.activePlaybackPitches(postRepeatTremoloStart + (2 * QUARTER_NOTE_DURATION), includedTracks).empty());
 }
 
 /**
@@ -467,7 +570,7 @@ TEST_F(Engraving_PlaybackModelTests, Repeat_Tempo_Changes_And_Tie)
     const InstrumentTrackIdSet includedTracks = part->instrumentTrackIdSet();
     EXPECT_TRUE(model.activePlaybackPitches(arrangement.actualTimestamp - 1, includedTracks).empty());
     EXPECT_EQ(model.activePlaybackPitches(arrangement.actualTimestamp, includedTracks), std::vector<muse::midi::note_idx_t>({ 67 }));
-    EXPECT_EQ(model.activePlaybackPitches(arrangement.actualTimestamp + arrangement.actualDuration / 2, includedTracks),
+    EXPECT_EQ(model.activePlaybackPitches(arrangement.actualTimestamp + (arrangement.actualDuration / 2), includedTracks),
               std::vector<muse::midi::note_idx_t>({ 67 }));
     EXPECT_EQ(model.activePlaybackPitches(arrangement.actualTimestamp + arrangement.actualDuration - 1, includedTracks),
               std::vector<muse::midi::note_idx_t>({ 67 }));

@@ -22,9 +22,14 @@
 
 #pragma once
 
+#include "midi/miditypes.h"
+#include "mpe/mpetypes.h"
 #include <unordered_map>
 #include <map>
 #include <functional>
+#include <optional>
+#include <set>
+#include <vector>
 
 #include "async/asyncable.h"
 #include "async/channel.h"
@@ -83,17 +88,18 @@ public:
 
     bool hasSoundFlags(const InstrumentTrackId& trackId) const;
 
-    const muse::mpe::PlaybackData& resolveTrackPlaybackData(const InstrumentTrackId& trackId);
-    const muse::mpe::PlaybackData& resolveTrackPlaybackData(const ID& partId, const String& instrumentId);
+    auto resolveTrackPlaybackData(const InstrumentTrackId& trackId) [[clang::lifetimebound]]->const muse::mpe::PlaybackData &;
+    auto resolveTrackPlaybackData(const ID& partId, const String& instrumentId) [[clang::lifetimebound]]->const muse::mpe::PlaybackData &;
     void sendOffStreamEvents(const InstrumentTrackId& trackId, const muse::mpe::PlaybackEventsMap& events,
                              const muse::mpe::DynamicLevelLayers& dynamics, bool flushSound);
 
-    std::vector<muse::midi::note_idx_t> activePlaybackPitches(muse::mpe::timestamp_t timestamp,
-                                                              const InstrumentTrackIdSet& includedTracks) const;
+    auto activePlaybackPitches(muse::mpe::timestamp_t timestamp,
+                               const InstrumentTrackIdSet& includedTracks) const -> std::vector<muse::midi::note_idx_t>;
 
     void triggerEventsForItems(const std::vector<const EngravingItem*>& items, muse::mpe::duration_t duration, bool flushSound);
     void triggerMetronome(int tick);
     void triggerCountIn(int tick, muse::mpe::duration_t& countInDuration);
+    auto setExportCountIn(bool enabled) -> muse::mpe::duration_t;
 
     InstrumentTrackIdSet existingTrackIdSet() const;
     muse::async::Channel<InstrumentTrackId> trackAdded() const;
@@ -120,7 +126,7 @@ private:
     InstrumentTrackId idKey(const EngravingItem* item) const;
     InstrumentTrackId idKey(const std::vector<const EngravingItem*>& items) const;
     InstrumentTrackId idKey(const ID& partId, const String& instrumentId) const;
-    muse::mpe::PlaybackData& resolveTrackPlaybackDataMutable(const InstrumentTrackId& trackId);
+    auto resolveTrackPlaybackDataMutable(const InstrumentTrackId& trackId) [[clang::lifetimebound]]->muse::mpe::PlaybackData &;
 
     void update(const int tickFrom, const int tickTo, const track_idx_t trackFrom, const track_idx_t trackTo,
                 ChangedTrackIdSet* trackChanges = nullptr);
@@ -162,7 +168,7 @@ private:
     const RepeatList& repeatList() const;
 
     muse::mpe::ArticulationsProfilePtr defaultActiculationProfile(const InstrumentTrackId& trackId) const;
-    void invalidateActivePlaybackPitches();
+    void invalidateActivePlaybackPitches() const;
 
     PlaybackContextPtr playbackCtx(const InstrumentTrackId& trackId);
 
@@ -180,6 +186,7 @@ private:
 
     std::unordered_map<InstrumentTrackId, PlaybackContextPtr> m_playbackCtxMap;
     std::unordered_map<InstrumentTrackId, muse::mpe::PlaybackData> m_playbackDataMap;
+    std::optional<std::unordered_map<InstrumentTrackId, muse::mpe::PlaybackData> > m_exportRestoreData;
     std::unordered_map<InstrumentTrackId, bool> m_sendEventsOnScoreChangeMap;
 
     mutable PlaybackNoteIndex m_activePlaybackNoteIndex;

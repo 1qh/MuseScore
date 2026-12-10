@@ -20,9 +20,24 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "playback/playbackeventsrenderer.h"
+#include "types/id.h"
+#include <map>
+#include "dom/score.h"
+#include "types/sharedmap.h"
+#include "playback/playbacknoteindex.h"
+#include <unordered_set>
+#include "types/types.h"
 #include "playbackmodel.h"
 
 #include <limits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "midi/miditypes.h"
+#include "mpe/events.h"
+#include "mpe/mpetypes.h"
 
 #include "dom/fret.h"
 #include "dom/harmony.h"
@@ -253,12 +268,12 @@ bool PlaybackModel::hasSoundFlags(const InstrumentTrackId& trackId) const
     return search->second->hasSoundFlags();
 }
 
-const PlaybackData& PlaybackModel::resolveTrackPlaybackData(const InstrumentTrackId& trackId)
+auto PlaybackModel::resolveTrackPlaybackData(const InstrumentTrackId& trackId) -> const PlaybackData&
 {
     return resolveTrackPlaybackDataMutable(trackId);
 }
 
-PlaybackData& PlaybackModel::resolveTrackPlaybackDataMutable(const InstrumentTrackId& trackId)
+auto PlaybackModel::resolveTrackPlaybackDataMutable(const InstrumentTrackId& trackId) -> PlaybackData&
 {
     auto search = m_playbackDataMap.find(trackId);
 
@@ -278,7 +293,7 @@ PlaybackData& PlaybackModel::resolveTrackPlaybackDataMutable(const InstrumentTra
     return m_playbackDataMap[trackId];
 }
 
-const PlaybackData& PlaybackModel::resolveTrackPlaybackData(const ID& partId, const String& instrumentId)
+auto PlaybackModel::resolveTrackPlaybackData(const ID& partId, const String& instrumentId) -> const PlaybackData&
 {
     return resolveTrackPlaybackData(idKey(partId, instrumentId));
 }
@@ -290,8 +305,8 @@ void PlaybackModel::sendOffStreamEvents(const InstrumentTrackId& trackId, const 
     data.offStream.send(events, dynamics, flushSound);
 }
 
-std::vector<muse::midi::note_idx_t> PlaybackModel::activePlaybackPitches(timestamp_t timestamp,
-                                                                         const InstrumentTrackIdSet& includedTracks) const
+auto PlaybackModel::activePlaybackPitches(timestamp_t timestamp,
+                                          const InstrumentTrackIdSet& includedTracks) const -> std::vector<muse::midi::note_idx_t>
 {
     if (m_activePlaybackNoteIndexDirty || m_indexedPlaybackTracks != includedTracks) {
         m_activePlaybackNoteIndex.clear();
@@ -413,6 +428,99 @@ void PlaybackModel::triggerCountIn(int tick, muse::mpe::duration_t& countInDurat
     PlaybackEventsMap result;
     m_renderer.renderCountIn(m_score, tick, 0, profile, result, countInDuration);
     trackPlaybackData->second.offStream.send(result, {}, true /*flushOffstream*/);
+}
+
+namespace {
+void shiftExportNoteEvent(PlaybackEvent& event, duration_t offset)
+{
+    const auto* note = std::get_if<muse::mpe::NoteEvent>(&event);
+    if (note == nullptr) {
+        return;
+    }
+    auto arrangement = note->arrangementCtx();
+    auto pitch = note->pitchCtx();
+    auto expression = note->expressionCtx();
+    arrangement.nominalTimestamp += offset;
+    arrangement.actualTimestamp += offset;
+    for (auto& articulation : expression.articulations) {
+        articulation.second.meta.timestamp += offset;
+    }
+    event = muse::mpe::NoteEvent(ArrangementContext { arrangement }, std::move(pitch), std::move(expression));
+}
+
+[[nodiscard]] auto shiftExportPlaybackEvents(const PlaybackEventsMap& source, duration_t offset) -> PlaybackEventsMap
+{
+    PlaybackEventsMap shifted;
+    for (const auto& entry : source) {
+        PlaybackEventList events = entry.second;
+        for (auto& event : events) {
+            shiftExportNoteEvent(event, offset);
+        }
+        shifted.insert_or_assign(entry.first + offset, std::move(events));
+    }
+    return shifted;
+}
+
+[[nodiscard]] auto shiftExportDynamicLevels(const DynamicLevelLayers& source, duration_t offset) -> DynamicLevelLayers
+{
+    DynamicLevelLayers shifted;
+    for (const auto& layer : source) {
+        if (layer.second.empty()) {
+            continue;
+        }
+        DynamicLevelMap outputLayer;
+        for (const auto& entry : layer.second) {
+            outputLayer.insert_or_assign(entry.first + offset, entry.second);
+        }
+        shifted.insert_or_assign(layer.first, std::move(outputLayer));
+    }
+    return shifted;
+}
+}
+
+auto PlaybackModel::setExportCountIn(bool enabled) -> muse::mpe::duration_t
+{
+    if (!enabled) {
+        if (m_exportRestoreData) {
+            m_playbackDataMap = std::move(*m_exportRestoreData);
+            m_exportRestoreData.reset();
+            invalidateActivePlaybackPitches();
+            for (const auto& pair : m_playbackDataMap) {
+                sendEvents(pair.first);
+            }
+        }
+        return 0;
+    }
+    if (m_score == nullptr || m_score->firstMeasure() == nullptr || m_exportRestoreData) {
+        return -1;
+    }
+    const auto metronome = m_playbackDataMap.find(METRONOME_TRACK_ID);
+    if (metronome == m_playbackDataMap.end()) {
+        return -1;
+    }
+    PlaybackEventsMap countIn;
+    duration_t duration = 0;
+    m_renderer.renderCountIn(m_score, m_score->firstMeasure()->tick().ticks(), 0,
+                             defaultActiculationProfile(METRONOME_TRACK_ID), countIn, duration, true);
+    if (duration <= 0 || countIn.empty()) {
+        return -1;
+    }
+    m_exportRestoreData = m_playbackDataMap;
+    for (auto& pair : m_playbackDataMap) {
+        PlaybackData& data = pair.second;
+        PlaybackEventsMap shifted = shiftExportPlaybackEvents(data.originEvents, duration);
+        if (pair.first == metronome->first) {
+            for (const auto& entry : std::as_const(countIn)) {
+                shifted.insert_or_assign(entry.first, entry.second);
+            }
+        }
+        DynamicLevelLayers dynamics = shiftExportDynamicLevels(data.dynamics, duration);
+        data.originEvents = std::move(shifted);
+        data.dynamics = std::move(dynamics);
+        sendEvents(pair.first);
+    }
+    invalidateActivePlaybackPitches();
+    return duration;
 }
 
 InstrumentTrackIdSet PlaybackModel::existingTrackIdSet() const
@@ -1219,7 +1327,7 @@ muse::mpe::ArticulationsProfilePtr PlaybackModel::defaultActiculationProfile(con
     return profilesRepository()->defaultProfile(it->second.setupData.category);
 }
 
-void PlaybackModel::invalidateActivePlaybackPitches()
+void PlaybackModel::invalidateActivePlaybackPitches() const
 {
     m_activePlaybackNoteIndexDirty = true;
 }

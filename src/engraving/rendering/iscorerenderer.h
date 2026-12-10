@@ -37,6 +37,7 @@ namespace mu::engraving {
 class Score;
 class EngravingItem;
 class Page;
+class System;
 
 class Accidental;
 class ActionIcon;
@@ -113,6 +114,7 @@ public:
         bool isMultiPage = false;
         bool printPageBackground = true;
         RectF frameRect;
+        const System* onlySystem = nullptr;
         int fromPage = -1; // 0 is first
         int toPage = -1;
         int copyCount = 1;
