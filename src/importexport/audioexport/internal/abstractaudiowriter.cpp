@@ -20,6 +20,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "abstractaudiowriter.h"
+#include "audio/common/audiotypes.h"
+#include <cstdint>
 
 #include <QCoreApplication>
 #include <QFile>
@@ -140,18 +142,14 @@ Ret AbstractAudioWriter::doWriteAndWait(INotationPtr notation,
 
 void AbstractAudioWriter::doWrite(const QString& path, const SoundTrackFormat& format)
 {
-    const std::string processingOnlineSoundsMsg = trc("iex_audio", "Processing online sounds…");
-
     auto restoreState = [this]() {
         playbackController()->setIsExportingAudio(false);
         playbackController()->setNotation(globalContext()->currentNotation());
     };
 
-    auto sendProgress = [this, processingOnlineSoundsMsg](int64_t current, int64_t total, SaveSoundTrackStage stage) {
+    const auto sendProgress = [this](std::int64_t current, std::int64_t total, SaveSoundTrackStage stage) -> void {
         switch (stage) {
         case SaveSoundTrackStage::ProcessingOnlineSounds:
-            m_progress.progress(current, total, processingOnlineSoundsMsg);
-            break;
         case SaveSoundTrackStage::WritingSoundTrack:
         case SaveSoundTrackStage::Unknown:
             m_progress.progress(current, total);

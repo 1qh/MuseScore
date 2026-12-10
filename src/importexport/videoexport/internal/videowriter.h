@@ -22,6 +22,9 @@
 
 #pragma once
 
+#include "media/ivideoencoder.h"
+#include "types/ret.h"
+#include "notation/inotation.h"
 #include "async/asyncable.h"
 
 #include "engraving/style/style.h"
@@ -32,11 +35,18 @@
 #include "media/ivideoencoderresolver.h"
 #include "../ivideoexportconfiguration.h"
 #include "context/iglobalcontext.h"
+#include "notation/inotationconfiguration.h"
+#include "playback/iplaybackcontroller.h"
+#include "ui/iuiconfiguration.h"
 
 #include "project/inotationwriter.h"
 #include "project/inotationwritersregister.h"
 
 class QImage;
+
+namespace muse::io {
+class IODevice;
+}
 
 namespace muse::draw {
 class Painter;
@@ -46,11 +56,14 @@ namespace mu::iex::videoexport {
 class VideoWriter : public project::INotationWriter, public muse::Contextable, public muse::async::Asyncable
 {
     muse::GlobalInject<IVideoExportConfiguration> configuration;
+    muse::GlobalInject<notation::INotationConfiguration> notationConfiguration;
+    muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
     muse::GlobalInject<muse::io::IFileSystem> fileSystem;
     muse::ContextInject<muse::IApplication> application = { this };
     muse::ContextInject<muse::media::IVideoEncoderResolver> videoEncodeResolver = { this };
     muse::ContextInject<project::INotationWritersRegister> writers = { this };
     muse::ContextInject<context::IGlobalContext> globalContext = { this };
+    muse::ContextInject<playback::IPlaybackController> playbackController = { this };
 
 public:
     explicit VideoWriter(const muse::modularity::ContextPtr& iocCtx)
@@ -81,6 +94,9 @@ private:
     };
 
     Config makeConfig() const;
+    auto writePractice(notation::INotationPtr notation, muse::io::IODevice& device, Config config) -> muse::Ret;
+    auto generatePracticeFrames(const muse::media::IVideoEncoderPtr& encoder, const notation::INotationPtr& notation, const Config& config,
+                                double countInSec) -> muse::Ret;
 
     void startVideoExport(muse::media::IVideoEncoderPtr encoder, notation::INotationPtr notation, const Config& cfg);
     void startAudioExport(notation::INotationPtr notation, const muse::io::path_t& audioPath, const Config& cfg);
@@ -113,6 +129,7 @@ private:
 
     muse::Progress m_progress;
     bool m_abort = false;
+    bool m_waitForAsyncExport = false;
     bool m_isCompleted = false;
     muse::Ret m_writeRet;
 
