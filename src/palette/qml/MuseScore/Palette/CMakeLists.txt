@@ -57,6 +57,7 @@ qt_add_qml_module(palette_qml
         TARGET muse_uicomponents_qml
 )
 
+target_link_libraries(palette_qml PRIVATE muse_uicomponents_qml)
 fixup_qml_module_dependencies(palette_qml)
 
 # Necessary for the auto-generated sources

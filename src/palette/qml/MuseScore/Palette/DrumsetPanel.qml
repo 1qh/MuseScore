@@ -28,38 +28,38 @@ import MuseScore.Palette
 
 Item {
     id: root
-
     property alias navigationSection: navPanel.section
+
     property alias contentNavigationPanelOrderStart: navPanel.order
+
+    implicitHeight: contentRow.implicitHeight
+    implicitWidth: contentRow.implicitWidth + contentRow.anchors.leftMargin + contentRow.anchors.rightMargin
 
     NavigationPanel {
         id: navPanel
         name: "DrumsetSection"
+
         direction: NavigationPanel.Vertical
         enabled: root.enabled && root.visible
     }
-
     RowLayout {
+        id: contentRow
+
         anchors.fill: parent
         anchors.leftMargin: 12
         anchors.rightMargin: 8
-
         spacing: 12
 
         Column {
             Layout.alignment: Qt.AlignVCenter
-
             spacing: 6
 
             StyledTextLabel {
                 anchors.horizontalCenter: parent.horizontalCenter
-
                 height: 20
-                width: customizeKitButton.width
-
                 text: drumsetView.pitchName
+                width: Math.max(implicitWidth, customizeKitButton.implicitWidth)
             }
-
             FlatButton {
                 id: customizeKitButton
 
@@ -70,12 +70,11 @@ Item {
                 }
             }
         }
-
         DrumsetPanelView {
             id: drumsetView
 
-            Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.fillWidth: true
         }
     }
 }

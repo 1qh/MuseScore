@@ -33,6 +33,35 @@ import Muse.UiComponents
 StyledListView {
     id: paletteTree
 
+    property Binding _liteContentWidth: Binding {
+        property: "contentWidth"
+        target: paletteTree
+        value: Math.max(paletteTree.width, paletteTree.implicitWidth)
+    }
+    property Binding _liteDisplayMarginBeginning: Binding {
+        property: "displayMarginBeginning"
+        target: paletteTree
+        value: paletteTree.contentHeight
+    }
+    property Binding _liteDisplayMarginEnd: Binding {
+        property: "displayMarginEnd"
+        target: paletteTree
+        value: paletteTree.contentHeight
+    }
+    property Binding _liteImplicitWidth: Binding {
+        property: "implicitWidth"
+        target: paletteTree
+        value: {
+            let result = 0;
+            for (const child of paletteTree.contentItem.children) {
+                if (child.naturalWidth !== undefined) {
+                    result = Math.max(result, child.naturalWidth);
+                }
+            }
+            return result;
+        }
+    }
+
     property PaletteProvider paletteProvider
     property AbstractItemModel paletteModel: Boolean(paletteProvider) ? paletteProvider.mainPaletteModel : null
     property PaletteController paletteController: paletteProvider ? paletteProvider.mainPaletteController : null
@@ -416,10 +445,7 @@ StyledListView {
                 }
             }
 
-            Component.onCompleted: {
-                const w = paletteHeader.implicitWidth + leftPadding + rightPadding;
-                paletteTree.implicitWidth = Math.max(paletteTree.implicitWidth, w);
-            }
+            readonly property real naturalWidth: Math.max(paletteHeader.implicitWidth, cellSize.width + 2 * mainPaletteContainer.padding) + leftPadding + rightPadding
 
             Component.onDestruction: {
                 if (palettePopup.active && palettePopup.model === model) {
@@ -553,7 +579,11 @@ StyledListView {
                                             : model.expanded ? qsTrc("palette", "%1 expanded", "tree item not collapsed").arg(model.accessibleText)
                                                              : model.accessibleText
 
-            width: ListView.view.width
+            property Binding _liteWidth: Binding {
+                property: "width"
+                target: control
+                value: paletteTree.contentWidth
+            }
 
             Drag.active: paletteTree.paletteProvider.isPaletteDragEnabled && paletteHeaderDragArea.drag.active
             Drag.dragType: Drag.Automatic

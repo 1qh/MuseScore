@@ -19,7 +19,11 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "engraving/iengravingconfiguration.h"
+#include "notation/inotationconfiguration.h"
+#include <QtMinMax>
 #include "drumsetpanelview.h"
+#include "widgets/palettewidget.h"
 
 #include "widgets/drumsetpalette.h"
 
@@ -118,6 +122,10 @@ void DrumsetPanelView::initDrumsetPalette()
 {
     auto updateView = [this]() {
         m_adapter->updateDrumset();
+        const PaletteWidget* palette = m_adapter->drumsetPalette()->paletteWidget();
+        const int contentWidth = qMax(1, palette->actualCellCount()) * palette->gridWidthScaled();
+        constexpr int CONTENT_SIZE_PADDING = 6;
+        setImplicitSize(contentWidth + CONTENT_SIZE_PADDING, palette->heightForWidth(contentWidth) + CONTENT_SIZE_PADDING);
         update();
     };
 

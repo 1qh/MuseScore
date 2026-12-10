@@ -32,28 +32,31 @@ import "internal"
 Item {
     id: root
 
+    property alias contextMenuModel: contextMenuModel
     property NavigationSection navigationSection: null
     property int navigationOrderStart: 1
-
-    property alias contextMenuModel: contextMenuModel
-
     readonly property PaletteProvider paletteProvider: paletteRootModel.paletteProvider
-
-    implicitHeight: 4 * palettesPanelHeader.implicitHeight
-    implicitWidth: paletteTree.implicitWidth
 
     function applyCurrentPaletteElement() {
         paletteTree.applyCurrentElement();
     }
 
+    implicitHeight: 4 * palettesPanelHeader.implicitHeight
+    implicitWidth: paletteTree.implicitWidth
+
+    Binding {
+        property: "implicitWidth"
+        target: root
+        value: Math.max(paletteTree.implicitWidth, palettesPanelHeader.implicitWidth + 2 * contentColumn.sideMargin)
+    }
+
     PalettesPanelContextMenuModel {
         id: contextMenuModel
 
-        onExpandCollapseAllRequested: function(expand) {
-            paletteTree.expandCollapseAll(expand)
+        onExpandCollapseAllRequested: function (expand) {
+            paletteTree.expandCollapseAll(expand);
         }
     }
-
     Component.onCompleted: {
         contextMenuModel.load()
     }
@@ -61,14 +64,13 @@ Item {
     PaletteRootModel {
         id: paletteRootModel
 
+        onApplyCurrentPaletteElementRequested: {
+            root.applyCurrentPaletteElement();
+        }
         onPaletteSearchRequested: {
             palettesPanelHeader.startSearch()
         }
-        onApplyCurrentPaletteElementRequested: {
-            root.applyCurrentPaletteElement()
-        }
     }
-
     ColumnLayout {
         id: contentColumn
 
@@ -77,81 +79,74 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: sideMargin
         anchors.rightMargin: sideMargin
-
         spacing: sideMargin
 
         PalettesPanelHeader {
             id: palettesPanelHeader
-
             Layout.fillWidth: true
+
             Layout.alignment: Qt.AlignTop
-
             paletteProvider: root.paletteProvider
-
             popupMaxHeight: contentColumn.height - palettesPanelHeader.height
             popupAnchorItem: root
 
+            onAddCustomPaletteRequested: function (paletteName) {
+                paletteTree.insertCustomPalette(0, paletteName);
+            }
             navigation.section: root.navigationSection
             navigation.order: root.navigationOrderStart
-
             onApplyCurrentPaletteElementRequested: {
                 root.applyCurrentPaletteElement()
             }
-
-            onAddCustomPaletteRequested: function(paletteName) {
-                paletteTree.insertCustomPalette(0, paletteName)
-            }
         }
-
         StyledTextLabel {
             id: searchHint
-
             Layout.fillWidth: true
+
             Layout.fillHeight: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
-
             text: qsTrc("palette", "Start typing to search all palettes")
             verticalAlignment: Qt.AlignTop
             wrapMode: Text.WordWrap
-
             visible: palettesPanelHeader.isSearchOpened && !Boolean(palettesPanelHeader.searchText)
         }
-
         StyledTextLabel {
             id: notFoundHint
-
             Layout.fillWidth: true
+
             Layout.fillHeight: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
-
             text: qsTrc("global", "No results found")
             verticalAlignment: Qt.AlignTop
             wrapMode: Text.WordWrap
-
             visible: !searchHint.visible && !paletteTree.isResultFound
         }
-
         PaletteTree {
             id: paletteTree
-
             Layout.fillWidth: true
+
             Layout.fillHeight: true
             Layout.leftMargin: -contentColumn.sideMargin
             Layout.rightMargin: -contentColumn.sideMargin
-
             clip: true
             paletteProvider: root.paletteProvider
-
             navigation.section: root.navigationSection
             navigation.order: palettesPanelHeader.navigation.order + 1
-
             filter: palettesPanelHeader.searchText
             enableAnimations: !palettesPanelHeader.isSearchFieldFocused
             searchOpened: palettesPanelHeader.isSearchOpened
-
             visible: !searchHint.visible
         }
+    }
+    Binding {
+        property: "implicitHeight"
+        target: root
+        value: palettesPanelHeader.implicitHeight + contentColumn.spacing + (searchHint.visible
+                                                                             ? searchHint.implicitHeight :
+                                                                               notFoundHint.visible
+                                                                               ? notFoundHint.implicitHeight :
+                                                                                 paletteTree.contentHeight)
     }
 }
