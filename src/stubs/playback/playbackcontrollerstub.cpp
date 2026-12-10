@@ -20,6 +20,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "playbackcontrollerstub.h"
+#include "audio/common/audiotypes.h"
+#include "engraving/types/types.h"
 
 using namespace mu::playback;
 using namespace muse::actions;
@@ -69,38 +71,22 @@ const IPlaybackController::InstrumentTrackIdMap& PlaybackControllerStub::instrum
     return m;
 }
 
-engraving::InstrumentTrackIdSet PlaybackControllerStub::audibleInstrumentTrackIds() const
+auto PlaybackControllerStub::audibleInstrumentTrackIds() const -> engraving::InstrumentTrackIdSet
 {
     return {};
 }
 
-const IPlaybackController::AuxTrackIdMap& PlaybackControllerStub::auxTrackIdMap() const
-{
-    static const AuxTrackIdMap m;
-    return m;
-}
-
-muse::async::Channel<bool> PlaybackControllerStub::playbackInitedChanged() const
+auto PlaybackControllerStub::playbackInitedChanged() const -> muse::async::Channel<bool>
 {
     return {};
 }
 
-muse::async::Channel<muse::audio::TrackId> PlaybackControllerStub::trackAdded() const
+auto PlaybackControllerStub::trackAdded() const -> muse::async::Channel<muse::audio::TrackId>
 {
     return {};
 }
 
-muse::async::Channel<muse::audio::TrackId> PlaybackControllerStub::trackRemoved() const
-{
-    return {};
-}
-
-std::string PlaybackControllerStub::auxChannelName(muse::audio::aux_channel_idx_t) const
-{
-    return "";
-}
-
-muse::async::Channel<muse::audio::aux_channel_idx_t, std::string> PlaybackControllerStub::auxChannelNameChanged() const
+auto PlaybackControllerStub::trackRemoved() const -> muse::async::Channel<muse::audio::TrackId>
 {
     return {};
 }
@@ -212,20 +198,4 @@ void PlaybackControllerStub::setNotation(notation::INotationPtr)
 
 void PlaybackControllerStub::setIsExportingAudio(bool)
 {
-}
-
-const std::map<muse::audio::TrackId, muse::audio::AudioResourceMeta>& PlaybackControllerStub::onlineSounds() const
-{
-    static const std::map<muse::audio::TrackId, muse::audio::AudioResourceMeta> dummy;
-    return dummy;
-}
-
-muse::async::Notification PlaybackControllerStub::onlineSoundsChanged() const
-{
-    return {};
-}
-
-muse::Progress PlaybackControllerStub::onlineSoundsProcessingProgress() const
-{
-    return {};
 }

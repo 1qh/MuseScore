@@ -20,6 +20,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "playbackconfigurationstub.h"
+#include "audio/common/audiotypes.h"
+#include <string>
 
 using namespace mu::playback;
 using namespace muse::audio;
@@ -102,34 +104,6 @@ muse::async::Channel<MixerSectionType, bool> PlaybackConfigurationStub::isMixerS
     return {};
 }
 
-bool PlaybackConfigurationStub::isAuxSendVisible(aux_channel_idx_t) const
-{
-    return false;
-}
-
-void PlaybackConfigurationStub::setAuxSendVisible(aux_channel_idx_t, bool)
-{
-}
-
-muse::async::Channel<aux_channel_idx_t, bool> PlaybackConfigurationStub::isAuxSendVisibleChanged() const
-{
-    return {};
-}
-
-bool PlaybackConfigurationStub::isAuxChannelVisible(aux_channel_idx_t) const
-{
-    return false;
-}
-
-void PlaybackConfigurationStub::setAuxChannelVisible(aux_channel_idx_t, bool) const
-{
-}
-
-muse::async::Channel<aux_channel_idx_t, bool> PlaybackConfigurationStub::isAuxChannelVisibleChanged() const
-{
-    return {};
-}
-
 gain_t PlaybackConfigurationStub::defaultAuxSendValue(aux_channel_idx_t, AudioSourceType, const muse::String&) const
 {
     return 0.f;
@@ -204,40 +178,17 @@ void PlaybackConfigurationStub::setNeedToShowResetSoundFlagsWhenChangePlaybackPr
 {
 }
 
-bool PlaybackConfigurationStub::shouldShowOnlineSoundsProcessingError() const
+auto PlaybackConfigurationStub::shouldMeasureInputLag() const -> bool
 {
     return false;
 }
 
-void PlaybackConfigurationStub::setShouldShowOnlineSoundsProcessingError(bool)
-{
-}
-
-muse::async::Notification PlaybackConfigurationStub::shouldShowOnlineSoundsProcessingErrorChanged() const
+auto PlaybackConfigurationStub::rememberedTrackInputParams([[maybe_unused]] const std::string& slot) const -> AudioInputParams
 {
     return {};
 }
 
-muse::String PlaybackConfigurationStub::onlineSoundsHandbookUrl() const
+void PlaybackConfigurationStub::setRememberedTrackInputParams(
+    [[maybe_unused]] const std::string& slot, [[maybe_unused]] const AudioInputParams& params)
 {
-    return muse::String();
-}
-
-OnlineSoundsShowProgressBarMode PlaybackConfigurationStub::onlineSoundsShowProgressBarMode() const
-{
-    return OnlineSoundsShowProgressBarMode::Never;
-}
-
-void PlaybackConfigurationStub::setOnlineSoundsShowProgressBarMode(OnlineSoundsShowProgressBarMode)
-{
-}
-
-muse::async::Notification PlaybackConfigurationStub::onlineSoundsShowProgressBarModeChanged() const
-{
-    return {};
-}
-
-bool PlaybackConfigurationStub::shouldMeasureInputLag() const
-{
-    return false;
 }
