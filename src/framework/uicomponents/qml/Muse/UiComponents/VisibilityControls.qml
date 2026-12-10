@@ -84,35 +84,31 @@ RowLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 12 * root.expandableDepth
         height: childrenRect.height
+        implicitWidth: expandButton.width + 4 + titleLabel.implicitWidth + 8
 
         FlatButton {
             id: expandButton
 
             anchors.left: parent.left
-
             visible: root.isExpandable
-
             width: expandButton.visible || root.makeRoomForExpandButton ? expandButton.implicitWidth : 0
-
             objectName: "ExpandBtn"
             enabled: expandButton.visible
+            icon: root.isExpanded ? UiEngine.liteIcons.SMALL_ARROW_DOWN : UiEngine.liteIcons.SMALL_ARROW_RIGHT
+            navigation.column: 2
+            navigation.accessible.name: root.isExpanded ?
+                                            //: Collapse a tree item
+                                            qsTranslate("global", "Collapse") :
+                                            //: Expand a tree item
+                                            qsTranslate("global", "Expand")
             navigation.panel: root.navigationPanel
             navigation.row: root.navigationRow
-            navigation.column: 2
-            navigation.accessible.name: root.isExpanded
-                                        //: Collapse a tree item
-                                        ? qsTrc("global", "Collapse")
-                                        //: Expand a tree item
-                                        : qsTrc("global", "Expand")
-
             transparent: true
-            icon: root.isExpanded ? IconCode.SMALL_ARROW_DOWN : IconCode.SMALL_ARROW_RIGHT
 
             onClicked: {
                 root.expandButtonClicked(!root.isExpanded)
             }
         }
-
         StyledTextLabel {
             id: titleLabel
 
@@ -121,11 +117,9 @@ RowLayout {
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: expandButton.verticalCenter
-
+            font: root.isRootControl && root.isVisible ? UiEngine.liteTheme.bodyBoldFont : UiEngine.liteTheme.bodyFont
             horizontalAlignment: Text.AlignLeft
             opacity: root.isVisible ? 1 : 0.75
-
-            font: root.isRootControl && root.isVisible ? ui.theme.bodyBoldFont : ui.theme.bodyFont
         }
     }
 }
