@@ -61,18 +61,14 @@ public:
     virtual engraving::InstrumentTrackIdSet audibleInstrumentTrackIds() const = 0;
 
     using AuxTrackIdMap = std::map<muse::audio::aux_channel_idx_t, muse::audio::TrackId>;
-    virtual const AuxTrackIdMap& auxTrackIdMap() const = 0;
 
     virtual muse::async::Channel<muse::audio::TrackId> trackAdded() const = 0;
     virtual muse::async::Channel<muse::audio::TrackId> trackRemoved() const = 0;
     virtual muse::async::Channel<bool> playbackInitedChanged() const = 0;
 
-    virtual std::string auxChannelName(muse::audio::aux_channel_idx_t index) const = 0;
-    virtual muse::async::Channel<muse::audio::aux_channel_idx_t, std::string> auxChannelNameChanged() const = 0;
-
     virtual muse::async::Promise<muse::audio::SoundPresetList> availableSoundPresets(const engraving::InstrumentTrackId& instrumentTrackId)
     const
-        = 0;
+    = 0;
 
     using SoloMuteState = notation::INotationSoloMuteState::SoloMuteState;
 
@@ -86,8 +82,8 @@ public:
         bool flushSound = true;
     };
 
-    virtual void playElements(const std::vector<const notation::EngravingItem*>& elements,
-                              const PlayParams& params = PlayParams(), bool isMidi = false) = 0;
+    virtual void playElements(const std::vector<const notation::EngravingItem*>& elements, const PlayParams& params = PlayParams(),
+                              bool isMidi = false) = 0;
     virtual void playNotes(const notation::NoteValList& notes, notation::staff_idx_t staffIdx, const notation::Segment* segment,
                            const PlayParams& params = PlayParams()) = 0;
     virtual void playMetronome(int tick) = 0;
@@ -118,9 +114,5 @@ public:
 
     virtual void setNotation(notation::INotationPtr notation) = 0;
     virtual void setIsExportingAudio(bool exporting) = 0;
-
-    virtual const std::map<muse::audio::TrackId, muse::audio::AudioResourceMeta>& onlineSounds() const = 0;
-    virtual muse::async::Notification onlineSoundsChanged() const = 0;
-    virtual muse::Progress onlineSoundsProcessingProgress() const = 0;
 };
 }
