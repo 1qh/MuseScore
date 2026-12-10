@@ -19,6 +19,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "types/ret.h"
 #include "interactive.h"
 
 #include <QUrl>
@@ -530,6 +531,9 @@ Ret Interactive::openUrl(const std::string& url) const
 
 Ret Interactive::openUrl(const QUrl& url) const
 {
+    if (!url.isLocalFile()) {
+        return make_ret(Ret::Code::NotSupported);
+    }
     return QDesktopServices::openUrl(url);
 }
 
