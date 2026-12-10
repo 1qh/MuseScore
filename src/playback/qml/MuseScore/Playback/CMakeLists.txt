@@ -19,6 +19,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 muse_create_qml_module(playback_qml FOR playback)
+target_link_libraries(playback_qml PRIVATE Boost::headers)
 
 qt_add_qml_module(playback_qml
     URI MuseScore.Playback

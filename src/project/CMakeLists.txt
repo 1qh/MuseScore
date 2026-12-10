@@ -20,6 +20,9 @@
 
 muse_create_module(project)
 
+find_package(Boost REQUIRED CONFIG)
+target_link_libraries(project PRIVATE Boost::headers)
+
 include(GetPlatformInfo)
 
 target_sources(project PRIVATE

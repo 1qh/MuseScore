@@ -20,6 +20,9 @@
 
 muse_create_module(playback)
 
+find_package(Boost REQUIRED CONFIG)
+target_link_libraries(playback PRIVATE Boost::headers)
+
 target_sources(playback PRIVATE
     playbackmodule.cpp
     playbackmodule.h
