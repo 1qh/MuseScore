@@ -22,6 +22,10 @@
 #ifndef MU_NOTATION_NOTATIONPLAYBACK_H
 #define MU_NOTATION_NOTATIONPLAYBACK_H
 
+#include "types/secs.h"
+#include "midi/miditypes.h"
+#include "engraving/types/types.h"
+#include "audio/common/audiotypes.h"
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
 #include "engraving/playback/playbackmodel.h"
@@ -29,6 +33,13 @@
 #include "../inotationplayback.h"
 #include "igetscore.h"
 #include "inotationconfiguration.h"
+
+namespace mu::notation {
+class IGetScore;
+}
+namespace mu::notation {
+class INotationConfiguration;
+}
 
 namespace mu::engraving {
 class Score;
@@ -55,12 +66,16 @@ public:
     bool isChordSymbolsTrack(const engraving::InstrumentTrackId& trackId) const override;
 
     const muse::mpe::PlaybackData& trackPlaybackData(const engraving::InstrumentTrackId& trackId) const override;
-    std::vector<muse::midi::note_idx_t> activePlaybackPitches(
-        muse::audio::secs_t position, const engraving::InstrumentTrackIdSet& includedTracks) const override;
+    auto activePlaybackPitches(muse::audio::secs_t position, const engraving::InstrumentTrackIdSet& includedTracks) const
+    -> std::vector<muse::midi::note_idx_t> override;
+
+    auto playbackTrackLayers(const engraving::InstrumentTrackIdSet& includedTracks) const
+    -> std::vector<engraving::InstrumentTrackIdSet> override;
 
     void triggerEventsForItems(const std::vector<const EngravingItem*>& items, muse::mpe::duration_t duration, bool flushSound) override;
     void triggerMetronome(muse::midi::tick_t tick) override;
     void triggerCountIn(muse::midi::tick_t tick, muse::secs_t& countInDuration) override;
+    auto setExportCountIn(bool enabled) -> muse::secs_t override;
     void triggerControllers(const muse::mpe::ControllerChangeEventList& list, notation::staff_idx_t staffIdx, int tick) override;
 
     engraving::InstrumentTrackIdSet existingTrackIdSet() const override;
@@ -115,6 +130,7 @@ private:
     muse::async::Notification m_loopBoundariesChanged;
 
     muse::audio::secs_t m_totalPlayTime = 0;
+    muse::secs_t m_exportCountInDuration = 0;
     muse::async::Channel<muse::audio::secs_t> m_totalPlayTimeChanged;
 
     mutable Tempo m_currentTempo;

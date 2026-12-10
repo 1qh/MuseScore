@@ -21,6 +21,10 @@
  */
 #pragma once
 
+#include "types/secs.h"
+#include "midi/miditypes.h"
+#include "engraving/types/types.h"
+#include "audio/common/audiotypes.h"
 #include "../inotationplayback.h"
 
 namespace mu::notation {
@@ -42,12 +46,17 @@ public:
     bool isChordSymbolsTrack(const engraving::InstrumentTrackId& trackId) const override;
 
     const muse::mpe::PlaybackData& trackPlaybackData(const engraving::InstrumentTrackId& trackId) const override;
-    std::vector<muse::midi::note_idx_t> activePlaybackPitches(
-        muse::audio::secs_t position, const engraving::InstrumentTrackIdSet& includedTracks) const override;
+    [[nodiscard]] auto activePlaybackPitches(
+        muse::audio::secs_t position,
+        const engraving::InstrumentTrackIdSet& includedTracks) const -> std::vector<muse::midi::note_idx_t> override;
+
+    [[nodiscard]] auto playbackTrackLayers(
+        const engraving::InstrumentTrackIdSet& includedTracks) const -> std::vector<engraving::InstrumentTrackIdSet> override;
 
     void triggerEventsForItems(const std::vector<const EngravingItem*>& items, muse::mpe::duration_t duration, bool flushSound) override;
     void triggerMetronome(muse::midi::tick_t tick) override;
     void triggerCountIn(muse::midi::tick_t tick, muse::secs_t& countInDuration) override;
+    auto setExportCountIn(bool enabled) -> muse::secs_t override;
     void triggerControllers(const muse::mpe::ControllerChangeEventList& list, notation::staff_idx_t staffIdx, int tick) override;
 
     engraving::InstrumentTrackIdSet existingTrackIdSet() const override;

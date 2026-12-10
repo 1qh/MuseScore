@@ -22,6 +22,7 @@
 #ifndef MU_NOTATION_NOTATIONMIDIINPUT_H
 #define MU_NOTATION_NOTATIONMIDIINPUT_H
 
+#include "async/channel.h"
 #include <QTimer>
 
 #include "modularity/ioc.h"
@@ -33,6 +34,13 @@
 #include "igetscore.h"
 #include "inotationinteraction.h"
 #include "inotationundostack.h"
+
+namespace mu::notation {
+class IGetScore;
+}
+namespace mu::notation {
+class INotationConfiguration;
+}
 
 namespace mu::engraving {
 class Score;
@@ -51,6 +59,8 @@ public:
 
     void onMidiEventReceived(const muse::midi::Event& event) override;
     muse::async::Channel<std::vector<const Note*> > notesReceived() const override;
+
+    auto noteEventsReceived() const -> muse::async::Channel<muse::midi::Event> override;
 
     void onRealtimeAdvance() override;
 
@@ -90,6 +100,8 @@ private:
     INotationInteractionPtr m_notationInteraction;
     INotationUndoStackPtr m_undoStack;
     muse::async::Channel<std::vector<const Note*> > m_notesReceivedChannel;
+
+    muse::async::Channel<muse::midi::Event> m_noteEventsReceived;
 
     QTimer m_processTimer;
     std::vector<muse::midi::Event> m_eventsQueue;

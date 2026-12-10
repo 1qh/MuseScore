@@ -22,6 +22,8 @@
 #ifndef MU_NOTATION_INOTATIONPLAYBACK_H
 #define MU_NOTATION_INOTATIONPLAYBACK_H
 
+#include "types/secs.h"
+#include <vector>
 #include "types/retval.h"
 #include "midi/miditypes.h"
 #include "audio/common/audiotypes.h"
@@ -50,12 +52,17 @@ public:
     virtual bool isChordSymbolsTrack(const engraving::InstrumentTrackId& trackId) const = 0;
 
     virtual const muse::mpe::PlaybackData& trackPlaybackData(const engraving::InstrumentTrackId& trackId) const = 0;
-    virtual std::vector<muse::midi::note_idx_t> activePlaybackPitches(
-        muse::audio::secs_t position, const engraving::InstrumentTrackIdSet& includedTracks) const = 0;
+    [[nodiscard]] virtual auto activePlaybackPitches(
+        muse::audio::secs_t position, const engraving::InstrumentTrackIdSet& includedTracks) const
+    -> std::vector<muse::midi::note_idx_t> = 0;
+
+    [[nodiscard]] virtual auto playbackTrackLayers(
+        const engraving::InstrumentTrackIdSet& includedTracks) const -> std::vector<engraving::InstrumentTrackIdSet> = 0;
 
     virtual void triggerEventsForItems(const std::vector<const EngravingItem*>& items, muse::mpe::duration_t duration, bool flushSound) = 0;
     virtual void triggerMetronome(muse::midi::tick_t tick) = 0;
     virtual void triggerCountIn(muse::midi::tick_t tick, muse::secs_t& countInDuration) = 0;
+    virtual auto setExportCountIn(bool enabled) -> muse::secs_t = 0;
     virtual void triggerControllers(const muse::mpe::ControllerChangeEventList& list, notation::staff_idx_t staffIdx, int tick) = 0;
 
     virtual engraving::InstrumentTrackIdSet existingTrackIdSet() const = 0;

@@ -20,12 +20,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationplaybackstub.h"
+#include "audio/common/audiotypes.h"
+#include "engraving/types/types.h"
+#include "midi/miditypes.h"
+#include "notation/notationtypes.h"
+#include <tuple>
+#include <vector>
 
 using namespace mu;
 using namespace mu::notation;
 using namespace mu::engraving;
 using namespace muse;
-using namespace muse::midi;
 using namespace muse::async;
 
 NotationPlaybackStub::NotationPlaybackStub()
@@ -75,8 +80,15 @@ const muse::mpe::PlaybackData& NotationPlaybackStub::trackPlaybackData(const eng
     return dummy;
 }
 
-std::vector<muse::midi::note_idx_t> NotationPlaybackStub::activePlaybackPitches(
-    muse::audio::secs_t, const engraving::InstrumentTrackIdSet&) const
+auto NotationPlaybackStub::activePlaybackPitches(
+    [[maybe_unused]] muse::audio::secs_t position,
+    [[maybe_unused]] const engraving::InstrumentTrackIdSet& includedTracks) const -> std::vector<muse::midi::note_idx_t>
+{
+    return {};
+}
+
+auto NotationPlaybackStub::playbackTrackLayers(
+    [[maybe_unused]] const InstrumentTrackIdSet& includedTracks) const -> std::vector<InstrumentTrackIdSet>
 {
     return {};
 }
@@ -112,6 +124,11 @@ muse::async::Channel<InstrumentTrackId> NotationPlaybackStub::trackRemoved() con
     return muse::async::Channel<InstrumentTrackId>();
 }
 
+auto NotationPlaybackStub::setExportCountIn(bool enabled) -> muse::secs_t
+{
+    return enabled ? -1 : 0;
+}
+
 muse::audio::secs_t NotationPlaybackStub::totalPlayTime() const
 {
     return muse::audio::secs_t();
@@ -122,17 +139,17 @@ muse::async::Channel<muse::audio::secs_t> NotationPlaybackStub::totalPlayTimeCha
     return muse::async::Channel<muse::audio::secs_t>();
 }
 
-muse::audio::secs_t NotationPlaybackStub::playedTickToSec(tick_t) const
+auto NotationPlaybackStub::playedTickToSec([[maybe_unused]] muse::midi::tick_t tick) const -> muse::audio::secs_t
 {
     return muse::audio::secs_t();
 }
 
-tick_t NotationPlaybackStub::secToPlayedTick(muse::audio::secs_t) const
+auto NotationPlaybackStub::secToPlayedTick([[maybe_unused]] muse::audio::secs_t sec) const -> muse::midi::tick_t
 {
     return 0;
 }
 
-tick_t NotationPlaybackStub::secToTick(muse::audio::secs_t) const
+auto NotationPlaybackStub::secToTick([[maybe_unused]] muse::audio::secs_t sec) const -> muse::midi::tick_t
 {
     return 0;
 }
@@ -147,7 +164,7 @@ RetVal<muse::midi::tick_t> NotationPlaybackStub::playPositionTickByElement(const
     return RetVal<muse::midi::tick_t>::make_ok(0);
 }
 
-void NotationPlaybackStub::addLoopBoundary(LoopBoundaryType, tick_t)
+void NotationPlaybackStub::addLoopBoundary([[maybe_unused]] LoopBoundaryType boundaryType, [[maybe_unused]] muse::midi::tick_t tick)
 {
 }
 
@@ -171,19 +188,20 @@ Notification NotationPlaybackStub::loopBoundariesChanged() const
     return Notification();
 }
 
-const Tempo& NotationPlaybackStub::multipliedTempo(tick_t) const
+auto NotationPlaybackStub::multipliedTempo([[maybe_unused]] muse::midi::tick_t tick) const -> const Tempo&
 {
     static const Tempo dummy;
     return dummy;
 }
 
-MeasureBeat NotationPlaybackStub::beat(tick_t) const
+auto NotationPlaybackStub::beat([[maybe_unused]] muse::midi::tick_t tick) const -> MeasureBeat
 {
     return MeasureBeat();
 }
 
-tick_t NotationPlaybackStub::beatToRawTick(int, int) const
+auto NotationPlaybackStub::beatToRawTick(int measureIndex, int beatIndex) const -> muse::midi::tick_t
 {
+    static_cast<void>(std::tie(measureIndex, beatIndex));
     return 0;
 }
 
