@@ -19,6 +19,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "project/inotationproject.h"
 #include "mainwindowtitleprovider.h"
 #include "translation.h"
 
@@ -110,7 +111,7 @@ void MainWindowTitleProvider::update()
     INotationPtr notation = context()->currentNotation();
     setTitle(notation->projectNameAndPartName());
 
-    setFilePath((project->isNewlyCreated() || project->isCloudProject())
+    setFilePath(project->isNewlyCreated()
                 ? "" : project->path().toQString());
     setFileModified(project->needSave().val);
 }
