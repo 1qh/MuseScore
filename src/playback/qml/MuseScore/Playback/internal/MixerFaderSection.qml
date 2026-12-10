@@ -33,59 +33,37 @@ MixerPanelSection {
     Item {
         id: content
 
+        property string accessibleName: (Boolean(root.needReadChannelName) ? channelItem.title + " " : "")
+                                        + root.headerTitle
         required property MixerChannelItem channelItem
 
         height: childrenRect.height
         width: root.channelItemWidth
 
-        property string accessibleName: (Boolean(root.needReadChannelName) ? channelItem.title + " " : "") + root.headerTitle
-
-        Row {
+        VolumeSlider {
             anchors.horizontalCenter: parent.horizontalCenter
-
-            spacing: 8
-
-            VolumeSlider {
-                volumeLevel: content.channelItem.volumeLevel
-                stepSize: 1.0
-
+            navigation.accessible.name: content.accessibleName + " " + readableVolumeLevel
                 navigation.panel: content.channelItem.panel
                 navigation.row: root.navigationRowStart
-                navigation.accessible.name: content.accessibleName + " " + readableVolumeLevel
+            stepSize: 1.0
+            volumeLevel: content.channelItem.volumeLevel
+
                 navigation.onActiveChanged: {
                     if (navigation.active) {
-                        root.navigateControlIndexChanged({row: navigation.row, column: navigation.column})
-                    }
+                    root.navigateControlIndexChanged({
+                                                         row: navigation.row,
+                                                         column: navigation.column
+                                                     });
                 }
-
-                onVolumeLevelMoved: function(level) {
-                    content.channelItem.volumeLevel = Math.round(level * 10) / 10
+            }
+            onDecreaseRequested: {
+                content.channelItem.volumeLevel -= stepSize;
                 }
-
                 onIncreaseRequested: {
                     content.channelItem.volumeLevel += stepSize
                 }
-
-                onDecreaseRequested: {
-                    content.channelItem.volumeLevel -= stepSize
-                }
-            }
-
-            Row {
-                anchors.verticalCenter: parent.verticalCenter
-
-                spacing: 2
-
-                VolumePressureMeter {
-                    id: leftPressure
-                    currentVolumePressure: content.channelItem.leftChannelPressure
-                }
-
-                VolumePressureMeter {
-                    id: rightPressure
-                    currentVolumePressure: content.channelItem.rightChannelPressure
-                    showRuler: true
-                }
+            onVolumeLevelMoved: function (level) {
+                content.channelItem.volumeLevel = Math.round(level * 10) / 10;
             }
         }
     }

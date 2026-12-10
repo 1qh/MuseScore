@@ -35,9 +35,18 @@ import "internal"
 ColumnLayout {
     id: root
 
+    property Binding _liteImplicitHeight: Binding {
+        property: "implicitHeight"
+        target: root
+        value: contentColumn.height + (horizontalScrollBar.isScrollbarNeeded ? scrollBarRow.height : 0)
+    }
+    property Binding _liteImplicitWidth: Binding {
+        property: "implicitWidth"
+        target: root
+        value: flickable.contentWidth + (verticalScrollBar.isScrollbarNeeded ? verticalScrollBar.implicitWidth : 0)
+    }
     property NavigationSection navigationSection: null
     property int contentNavigationPanelOrderStart: 1
-
     property alias contextMenuModel: contextMenuModel
     property Component toolbarComponent: MixerPanelToolbar {
         navigation.section: root.navigationSection
@@ -46,16 +55,16 @@ ColumnLayout {
 
     signal resizeRequested(var newWidth, var newHeight)
 
-    spacing: 0
-
-    function resizePanelToContentHeight() {
+    function resizePanelToContent() {
         if (contentColumn.completed && implicitHeight > 0) {
-            root.resizeRequested(width, implicitHeight)
+            root.resizeRequested(implicitWidth, implicitHeight);
         }
     }
 
+    spacing: 0
+
     onImplicitHeightChanged: {
-        root.resizePanelToContentHeight()
+        Qt.callLater(root.resizePanelToContent);
     }
 
     QtObject {
@@ -116,6 +125,7 @@ ColumnLayout {
             }
         }
     }
+    onImplicitWidthChanged: Qt.callLater(root.resizePanelToContent)
 
     MixerPanelContextMenuModel {
         id: contextMenuModel
@@ -124,26 +134,32 @@ ColumnLayout {
             contextMenuModel.load()
         }
     }
-
     StyledFlickable {
         id: flickable
 
-        Layout.fillWidth: true
-        Layout.fillHeight: true
+        property Binding _liteContentWidth: Binding {
+            property: "contentWidth"
+            target: flickable
+            value: (contextMenuModel.labelsSectionVisible ? prv.headerWidth + 1 : 0) + mixerPanelModel.count * (prv.channelItemWidth
+                                                                                                                + 1)
+        }
+        property Binding _liteImplicitWidth: Binding {
+            property: "implicitWidth"
+            target: flickable
+            value: flickable.contentWidth
+        }
+        property Binding _liteScrollBarAttachment: Binding {
+            property: "vertical"
+            target: flickable.ScrollBar
+            value: verticalScrollBar
+        }
+        property StyledScrollBar _liteVerticalScrollBar: StyledScrollBar {
+            id: verticalScrollBar
 
-        contentWidth: contentColumn.width + 1 // for trailing separator
-        contentHeight: Math.max(contentColumn.height, height)
-
-        implicitHeight: contentColumn.height
-
-        interactive: (height < contentHeight || width < contentWidth) && !flickable.resourcePickingActive
-
-        ScrollBar.horizontal: horizontalScrollBar
-
-        ScrollBar.vertical: StyledScrollBar { policy: ScrollBar.AlwaysOn }
-
+            policy: ScrollBar.AlwaysOn
+        }
         property bool completed: false
-        property bool resourcePickingActive: soundSection.resourcePickingActive || fxSection.resourcePickingActive
+        property bool resourcePickingActive: soundSection.resourcePickingActive
 
         function positionViewAtEnd() {
             if (!flickable.completed) {
@@ -157,12 +173,18 @@ ColumnLayout {
             flickable.contentY = flickable.contentHeight - flickable.height
         }
 
-        onContentHeightChanged: {
-            flickable.positionViewAtEnd()
-        }
+        Layout.fillHeight: true
+        Layout.fillWidth: true
+        ScrollBar.horizontal: horizontalScrollBar
+        contentHeight: Math.max(contentColumn.height, height)
+        implicitHeight: contentColumn.height
+        interactive: (height < contentHeight || width < contentWidth) && !flickable.resourcePickingActive
 
         Component.onCompleted: {
             flickable.completed = true
+        }
+        onContentHeightChanged: {
+            flickable.positionViewAtEnd();
         }
 
         Row {
@@ -170,195 +192,113 @@ ColumnLayout {
 
             anchors.fill: parent
             anchors.leftMargin: contextMenuModel.labelsSectionVisible ? prv.headerWidth : prv.channelItemWidth
-
             spacing: prv.channelItemWidth
 
             Repeater {
                 model: contextMenuModel.labelsSectionVisible ? mixerPanelModel.count + 1 : mixerPanelModel.count
 
-                SeparatorLine { orientation: Qt.Vertical }
+                SeparatorLine {
+                    orientation: Qt.Vertical
+                }
             }
         }
-
         Column {
             id: contentColumn
 
-            anchors.bottom: parent.bottom
-            width: childrenRect.width
-            spacing: 0
-
             property bool completed: false
+
+            anchors.bottom: parent.bottom
+            spacing: 0
+            width: flickable.contentWidth
 
             Component.onCompleted: {
                 contentColumn.completed = true
+                Qt.callLater(root.resizePanelToContent);
             }
 
             MixerSoundSection {
                 id: soundSection
 
+                channelItemWidth: prv.channelItemWidth
                 visible: contextMenuModel.soundSectionVisible
                 headerVisible: contextMenuModel.labelsSectionVisible
                 headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
                 spacingAbove: 8
-
                 model: mixerPanelModel
-
                 navigationRowStart: 1
                 needReadChannelName: prv.isPanelActivated
 
-                onNavigateControlIndexChanged: function(index) {
+                onNavigateControlIndexChanged: function (index) {
                     prv.setNavigateControlIndex(index)
                 }
             }
-
-            MixerFxSection {
-                id: fxSection
-
-                visible: contextMenuModel.audioFxSectionVisible
-                headerVisible: contextMenuModel.labelsSectionVisible
-                headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
-
-                model: mixerPanelModel
-
-                navigationRowStart: 100
-                needReadChannelName: prv.isPanelActivated
-
-                onNavigateControlIndexChanged: function(index) {
-                    prv.setNavigateControlIndex(index)
-                }
-            }
-
-            MixerAuxSendsSection {
-                id: auxSendsSection
-
-                visible: contextMenuModel.auxSendsSectionVisible
-                headerVisible: contextMenuModel.labelsSectionVisible
-                headerWidth: prv.headerWidth
-
-                channelItemWidth: prv.channelItemWidth
-
-                model: mixerPanelModel
-
-                navigationRowStart: 200
-                needReadChannelName: prv.isPanelActivated
-
-                onNavigateControlIndexChanged: function(index) {
-                    prv.setNavigateControlIndex(index)
-                }
-            }
-
-            MixerBalanceSection {
-                id: balanceSection
-
-                visible: contextMenuModel.balanceSectionVisible
-                headerVisible: contextMenuModel.labelsSectionVisible
-                headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
-
-                model: mixerPanelModel
-
-                navigationRowStart: 300
-                needReadChannelName: prv.isPanelActivated
-
-                onNavigateControlIndexChanged: function(index) {
-                    prv.setNavigateControlIndex(index)
-                }
-            }
-
-            MixerVolumeSection {
-                id: volumeSection
-
-                visible: contextMenuModel.volumeSectionVisible
-                headerVisible: contextMenuModel.labelsSectionVisible
-                headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
-
-                model: mixerPanelModel
-
-                navigationRowStart: 400
-                needReadChannelName: prv.isPanelActivated
-
-                onNavigateControlIndexChanged: function(index) {
-                    prv.setNavigateControlIndex(index)
-                }
-            }
-
             MixerFaderSection {
                 id: faderSection
 
-                visible: contextMenuModel.faderSectionVisible
+                channelItemWidth: prv.channelItemWidth
                 headerVisible: contextMenuModel.labelsSectionVisible
                 headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
-                spacingAbove: -3
-                spacingBelow: -2
-
                 model: mixerPanelModel
-
                 navigationRowStart: 500
                 needReadChannelName: prv.isPanelActivated
+                spacingAbove: -3
+                spacingBelow: -2
+                visible: contextMenuModel.faderSectionVisible
 
-                onNavigateControlIndexChanged: function(index) {
+                onNavigateControlIndexChanged: function (index) {
                     prv.setNavigateControlIndex(index)
                 }
             }
-
             MixerMuteAndSoloSection {
                 id: muteAndSoloSection
 
-                visible: contextMenuModel.muteAndSoloSectionVisible
+                channelItemWidth: prv.channelItemWidth
                 headerVisible: contextMenuModel.labelsSectionVisible
                 headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
-
                 model: mixerPanelModel
-
                 navigationRowStart: 600
                 needReadChannelName: prv.isPanelActivated
+                visible: contextMenuModel.muteAndSoloSectionVisible
 
-                onNavigateControlIndexChanged: function(index) {
+                onNavigateControlIndexChanged: function (index) {
                     prv.setNavigateControlIndex(index)
                 }
             }
-
             MixerTitleSection {
                 id: titleSection
 
-                visible: contextMenuModel.titleSectionVisible
+                channelItemWidth: prv.channelItemWidth
                 headerVisible: contextMenuModel.labelsSectionVisible
                 headerWidth: prv.headerWidth
-                channelItemWidth: prv.channelItemWidth
-                spacingAbove: 2
-                spacingBelow: 0
-
                 model: mixerPanelModel
-
                 navigationRowStart: 700
                 needReadChannelName: prv.isPanelActivated
+                spacingAbove: 2
+                spacingBelow: 0
+                visible: contextMenuModel.titleSectionVisible
 
-                onNavigateControlIndexChanged: function(index) {
+                onNavigateControlIndexChanged: function (index) {
                     prv.setNavigateControlIndex(index)
                 }
             }
         }
     }
-
     Column {
-        spacing: 0
+        id: scrollBarRow
+
         Layout.fillWidth: true
+        spacing: 0
         visible: horizontalScrollBar.isScrollbarNeeded
 
-        SeparatorLine {}
-
+        SeparatorLine {
+        }
         StyledScrollBar {
             id: horizontalScrollBar
-            width: parent.width
+
             policy: ScrollBar.AlwaysOn
+            width: parent.width
         }
     }
-
     onHeightChanged: {
         flickable.positionViewAtEnd()
     }

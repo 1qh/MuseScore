@@ -20,36 +20,65 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <QJsonValue>
 #include <gtest/gtest.h>
 
+#include "testing/testregistry.h"
 #include <vector>
+#include <QJsonDocument>
 
-#include "playback/internal/playbackcontroller.h"
+#include "audio/common/audiotypes.h"
+#include "engraving/types/types.h"
+#include "playback/internal/rememberedinputslot.h"
+#include "playback/internal/audibleinstrumenttracks.h"
+#include "project/audioinputparamsjson.h"
+#include "global/containers.h"
+#include "global/types/id.h"
+#include "global/types/string.h"
+#include <cstdint>
+#include <string>
+#include <QByteArray>
+#include <QJsonObject>
+#include <QString>
 
-using namespace mu::engraving;
-using namespace mu::playback;
+namespace mu::playback::detail {
+struct InstrumentTrackSoloMuteState;
+}
 
 namespace {
-InstrumentTrackId makeTrackId(int partId)
+using mu::engraving::InstrumentTrackId;
+using mu::engraving::InstrumentTrackIdSet;
+namespace detail = mu::playback::detail;
+auto makeTrackId(std::uint64_t partId) -> InstrumentTrackId
 {
-    return { muse::ID(partId), u"instrument" };
+    InstrumentTrackId result;
+    result.partId = muse::ID(partId);
+    result.instrumentId = u"instrument";
+    return result;
 }
 
-detail::InstrumentTrackSoloMuteState makeTrackState(const InstrumentTrackId& trackId,
-                                                    bool mute = false,
-                                                    bool solo = false,
-                                                    bool hasPlaybackTrack = true,
-                                                    bool isMetronome = false,
-                                                    bool isChordSymbols = false)
+auto makeTrackState(const InstrumentTrackId& trackId,
+                    bool mute = false,
+                    bool solo = false,
+                    bool hasPlaybackTrack = true,
+                    bool isMetronome = false,
+                    bool isChordSymbols = false) -> detail::InstrumentTrackSoloMuteState
 {
-    return { trackId, { mute, solo }, hasPlaybackTrack, isMetronome, isChordSymbols };
+    detail::InstrumentTrackSoloMuteState result;
+    result.instrumentTrackId = trackId;
+    result.soloMuteState.mute = mute;
+    result.soloMuteState.solo = solo;
+    result.hasPlaybackTrack = hasPlaybackTrack;
+    result.isMetronome = isMetronome;
+    result.isChordSymbols = isChordSymbols;
+    return result;
 }
 
-InstrumentTrackIdSet audibleTrackIds(
+auto audibleTrackIds(
     const std::vector<detail::InstrumentTrackSoloMuteState>& trackStates,
     bool playChordSymbols = true,
     bool isRangePlaybackMode = false,
-    const InstrumentTrackIdSet& allowedInstrumentTrackIds = {})
+    const InstrumentTrackIdSet& allowedInstrumentTrackIds = {}) -> InstrumentTrackIdSet
 {
     return detail::audibleInstrumentTrackIds(
         detail::resolveEffectiveTrackSoloMuteStates(trackStates,
@@ -59,119 +88,283 @@ InstrumentTrackIdSet audibleTrackIds(
 }
 }
 
-TEST(PlaybackControllerTests, UnmutedPlaybackTracksAreAudible)
+namespace {
+class UnmutedPlaybackTracksAreAudible final : public ::testing::Test
 {
-    const InstrumentTrackId firstTrackId = makeTrackId(1);
-    const InstrumentTrackId secondTrackId = makeTrackId(2);
+    void TestBody() override
+    {
+        const InstrumentTrackId firstTrackId = makeTrackId(1);
+        const InstrumentTrackId secondTrackId = makeTrackId(2);
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(firstTrackId),
-        makeTrackState(secondTrackId)
-    });
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(firstTrackId),
+                makeTrackState(secondTrackId),
+            });
 
-    EXPECT_EQ(result.size(), 2u);
-    EXPECT_TRUE(result.contains(firstTrackId));
-    EXPECT_TRUE(result.contains(secondTrackId));
+        EXPECT_EQ(result.size(), 2U);
+        EXPECT_TRUE(muse::contains(result, firstTrackId));
+        EXPECT_TRUE(muse::contains(result, secondTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, PersistentOrExcerptMuteMakesTrackInaudible)
+namespace {
+class PersistentOrExcerptMuteMakesTrackInaudible final : public ::testing::Test
 {
-    const InstrumentTrackId mutedTrackId = makeTrackId(1);
-    const InstrumentTrackId audibleTrackId = makeTrackId(2);
+    void TestBody() override
+    {
+        const InstrumentTrackId mutedTrackId = makeTrackId(1);
+        const InstrumentTrackId audibleTrackId = makeTrackId(2);
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(mutedTrackId, true),
-        makeTrackState(audibleTrackId)
-    });
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(mutedTrackId, true),
+                makeTrackState(audibleTrackId),
+            });
 
-    EXPECT_FALSE(result.contains(mutedTrackId));
-    EXPECT_TRUE(result.contains(audibleTrackId));
+        EXPECT_FALSE(muse::contains(result, mutedTrackId));
+        EXPECT_TRUE(muse::contains(result, audibleTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, SoloMakesNonSoloTracksInaudible)
+namespace {
+class SoloMakesNonSoloTracksInaudible final : public ::testing::Test
 {
-    const InstrumentTrackId soloTrackId = makeTrackId(1);
-    const InstrumentTrackId nonSoloTrackId = makeTrackId(2);
+    void TestBody() override
+    {
+        const InstrumentTrackId soloTrackId = makeTrackId(1);
+        const InstrumentTrackId nonSoloTrackId = makeTrackId(2);
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(soloTrackId, false, true),
-        makeTrackState(nonSoloTrackId)
-    });
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(soloTrackId, false, true),
+                makeTrackState(nonSoloTrackId),
+            });
 
-    EXPECT_TRUE(result.contains(soloTrackId));
-    EXPECT_FALSE(result.contains(nonSoloTrackId));
+        EXPECT_TRUE(muse::contains(result, soloTrackId));
+        EXPECT_FALSE(muse::contains(result, nonSoloTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, DisabledChordSymbolsTrackIsInaudible)
+namespace {
+class DisabledChordSymbolsTrackIsInaudible final : public ::testing::Test
 {
-    const InstrumentTrackId notationTrackId = makeTrackId(1);
-    const InstrumentTrackId chordSymbolsTrackId = makeTrackId(2);
-    const std::vector<detail::InstrumentTrackSoloMuteState> trackStates = {
-        makeTrackState(notationTrackId),
-        makeTrackState(chordSymbolsTrackId, false, false, true, false, true)
-    };
+    void TestBody() override
+    {
+        const InstrumentTrackId notationTrackId = makeTrackId(1);
+        const InstrumentTrackId chordSymbolsTrackId = makeTrackId(2);
+        const std::vector<detail::InstrumentTrackSoloMuteState> trackStates = {
+            makeTrackState(notationTrackId),
+            makeTrackState(chordSymbolsTrackId, false, false, true, false, true),
+        };
 
-    const InstrumentTrackIdSet disabledResult = audibleTrackIds(trackStates, false);
-    const InstrumentTrackIdSet enabledResult = audibleTrackIds(trackStates, true);
+        const InstrumentTrackIdSet disabledResult = audibleTrackIds(trackStates, false);
+        const InstrumentTrackIdSet enabledResult = audibleTrackIds(trackStates, true);
 
-    EXPECT_FALSE(disabledResult.contains(chordSymbolsTrackId));
-    EXPECT_TRUE(disabledResult.contains(notationTrackId));
-    EXPECT_TRUE(enabledResult.contains(chordSymbolsTrackId));
+        EXPECT_FALSE(muse::contains(disabledResult, chordSymbolsTrackId));
+        EXPECT_TRUE(muse::contains(disabledResult, notationTrackId));
+        EXPECT_TRUE(muse::contains(enabledResult, chordSymbolsTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, RangePlaybackOnlyAllowsSelectedTracks)
+namespace {
+class RangePlaybackOnlyAllowsSelectedTracks final : public ::testing::Test
 {
-    const InstrumentTrackId selectedTrackId = makeTrackId(1);
-    const InstrumentTrackId outsideRangeTrackId = makeTrackId(2);
-    const InstrumentTrackIdSet allowedInstrumentTrackIds = { selectedTrackId };
+    void TestBody() override
+    {
+        const InstrumentTrackId selectedTrackId = makeTrackId(1);
+        const InstrumentTrackId outsideRangeTrackId = makeTrackId(2);
+        const InstrumentTrackIdSet allowedInstrumentTrackIds = { selectedTrackId };
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(selectedTrackId),
-        makeTrackState(outsideRangeTrackId)
-    }, true, true, allowedInstrumentTrackIds);
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(selectedTrackId),
+                makeTrackState(outsideRangeTrackId),
+            }, true, true, allowedInstrumentTrackIds);
 
-    EXPECT_TRUE(result.contains(selectedTrackId));
-    EXPECT_FALSE(result.contains(outsideRangeTrackId));
+        EXPECT_TRUE(muse::contains(result, selectedTrackId));
+        EXPECT_FALSE(muse::contains(result, outsideRangeTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, MetronomeIsExcludedAndDoesNotActivateSolo)
+namespace {
+class MetronomeIsExcludedAndDoesNotActivateSolo final : public ::testing::Test
 {
-    const InstrumentTrackId notationTrackId = makeTrackId(1);
-    const InstrumentTrackId metronomeTrackId = makeTrackId(2);
+    void TestBody() override
+    {
+        const InstrumentTrackId notationTrackId = makeTrackId(1);
+        const InstrumentTrackId metronomeTrackId = makeTrackId(2);
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(notationTrackId),
-        makeTrackState(metronomeTrackId, false, true, true, true)
-    });
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(notationTrackId),
+                makeTrackState(metronomeTrackId, false, true, true, true),
+            });
 
-    EXPECT_TRUE(result.contains(notationTrackId));
-    EXPECT_FALSE(result.contains(metronomeTrackId));
+        EXPECT_TRUE(muse::contains(result, notationTrackId));
+        EXPECT_FALSE(muse::contains(result, metronomeTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, TrackWithoutPlaybackChannelIsInaudible)
+namespace {
+class TrackWithoutPlaybackChannelIsInaudible final : public ::testing::Test
 {
-    const InstrumentTrackId loadedTrackId = makeTrackId(1);
-    const InstrumentTrackId unloadedTrackId = makeTrackId(2);
+    void TestBody() override
+    {
+        const InstrumentTrackId loadedTrackId = makeTrackId(1);
+        const InstrumentTrackId unloadedTrackId = makeTrackId(2);
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(loadedTrackId),
-        makeTrackState(unloadedTrackId, false, false, false)
-    });
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(loadedTrackId),
+                makeTrackState(unloadedTrackId, false, false, false),
+            });
 
-    EXPECT_TRUE(result.contains(loadedTrackId));
-    EXPECT_FALSE(result.contains(unloadedTrackId));
+        EXPECT_TRUE(muse::contains(result, loadedTrackId));
+        EXPECT_FALSE(muse::contains(result, unloadedTrackId));
+    }
+};
 }
 
-TEST(PlaybackControllerTests, SoloTrackWithoutPlaybackChannelDoesNotMuteLoadedTracks)
+namespace {
+class SoloTrackWithoutPlaybackChannelDoesNotMuteLoadedTracks final : public ::testing::Test
 {
-    const InstrumentTrackId loadedTrackId = makeTrackId(1);
-    const InstrumentTrackId unloadedSoloTrackId = makeTrackId(2);
+    void TestBody() override
+    {
+        const InstrumentTrackId loadedTrackId = makeTrackId(1);
+        const InstrumentTrackId unloadedSoloTrackId = makeTrackId(2);
 
-    const InstrumentTrackIdSet result = audibleTrackIds({
-        makeTrackState(loadedTrackId),
-        makeTrackState(unloadedSoloTrackId, false, true, false)
-    });
+        const InstrumentTrackIdSet result = audibleTrackIds({
+                makeTrackState(loadedTrackId),
+                makeTrackState(unloadedSoloTrackId, false, true, false),
+            });
 
-    EXPECT_TRUE(result.contains(loadedTrackId));
-    EXPECT_FALSE(result.contains(unloadedSoloTrackId));
+        EXPECT_TRUE(muse::contains(result, loadedTrackId));
+        EXPECT_FALSE(muse::contains(result, unloadedSoloTrackId));
+    }
+};
+}
+
+namespace {
+class RememberedInputSlotsFollowPartOrder final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        const InstrumentTrackId metronomeId = makeTrackId(99);
+        const std::vector<muse::ID> orderedParts = { muse::ID(42), muse::ID(7) };
+        EXPECT_EQ(detail::rememberedInputSlot(makeTrackId(42), metronomeId, false, orderedParts), "position/1");
+        EXPECT_EQ(detail::rememberedInputSlot(makeTrackId(7), metronomeId, false, orderedParts), "position/2");
+        constexpr std::uint64_t firstPartId = 42;
+        InstrumentTrackId differentInstrument = makeTrackId(firstPartId);
+        differentInstrument.instrumentId = u"flute";
+        EXPECT_EQ(detail::rememberedInputSlot(differentInstrument, metronomeId, false, orderedParts), "position/1");
+        const std::vector<muse::ID> reorderedParts = { muse::ID(7), muse::ID(42) };
+        EXPECT_EQ(detail::rememberedInputSlot(makeTrackId(42), metronomeId, false, reorderedParts), "position/2");
+        EXPECT_EQ(detail::rememberedInputSlot(makeTrackId(8), metronomeId, false, orderedParts), "");
+    }
+};
+}
+
+namespace {
+class RememberedInputSlotsSeparateMetronomeAndChords final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        const InstrumentTrackId metronomeId = makeTrackId(99);
+        const std::vector<muse::ID> orderedParts = { muse::ID(42), muse::ID(7) };
+        EXPECT_EQ(detail::rememberedInputSlot(metronomeId, metronomeId, false, orderedParts), "metronome");
+        EXPECT_EQ(detail::rememberedInputSlot(makeTrackId(42), metronomeId, true, orderedParts), "chords");
+        EXPECT_EQ(detail::rememberedInputSlot(makeTrackId(7), metronomeId, true, orderedParts), "chords");
+    }
+};
+}
+
+namespace {
+class RememberedInputSlotJsonRoundTrip final : public ::testing::Test
+{
+    void TestBody() override
+    {
+        muse::audio::AudioInputParams pick;
+        pick.resourceMeta.id = "reader.sf2";
+        pick.resourceMeta.vendor = "Local";
+        pick.resourceMeta.type = muse::audio::AudioResourceType::FluidSoundfont;
+        pick.resourceMeta.hasNativeEditorSupport = true;
+        pick.resourceMeta.attributes.emplace(u"preset", u"17");
+        pick.configuration.emplace("state", std::string("a\0b", 3));
+        const InstrumentTrackId metronomeId = makeTrackId(99);
+        const std::vector<muse::ID> orderedParts = { muse::ID(42), muse::ID(7) };
+        const QString slotName = QString::fromStdString(
+            detail::rememberedInputSlot(makeTrackId(7), metronomeId, false, orderedParts));
+        ASSERT_EQ(slotName, QString("position/2"));
+        QJsonObject slotInputs;
+        slotInputs.insert(slotName, mu::project::audioSettingsJson::inputParamsToJson(pick));
+        const QByteArray json = QJsonDocument(slotInputs).toJson(QJsonDocument::Compact);
+        const QJsonObject restoredSlots = QJsonDocument::fromJson(json).object();
+        ASSERT_TRUE(restoredSlots.contains("position/2"));
+        const QJsonObject slot = restoredSlots.value("position/2").toObject();
+        checkSerializedSlot(slot);
+        const auto restored = mu::project::audioSettingsJson::inputParamsFromJson(slot);
+        checkRestoredResource(restored);
+        if (::testing::Test::HasFatalFailure()) {
+            return;
+        }
+        checkRestoredConfiguration(restored);
+        if (::testing::Test::HasFatalFailure()) {
+            return;
+        }
+        EXPECT_TRUE(restored == pick);
+        EXPECT_FALSE(mu::project::audioSettingsJson::inputParamsFromJson(restoredSlots.value("position/3").toObject()).isValid());
+    }
+
+    static void checkSerializedSlot(const QJsonObject& slot)
+    {
+        EXPECT_EQ(slot.value("resourceMeta").toObject().value("type").toString(), QString("fluid_soundfont"));
+        EXPECT_EQ(slot.value("unitConfiguration").toObject().value("state").toString(), QString("YQBi"));
+    }
+
+    static void checkRestoredResource(const muse::audio::AudioInputParams& restored)
+    {
+        ASSERT_TRUE(restored.isValid());
+        EXPECT_EQ(restored.resourceMeta.id, "reader.sf2");
+        EXPECT_EQ(restored.resourceMeta.vendor, "Local");
+        EXPECT_EQ(restored.resourceMeta.type, muse::audio::AudioResourceType::FluidSoundfont);
+        EXPECT_TRUE(restored.resourceMeta.hasNativeEditorSupport);
+        EXPECT_EQ(restored.resourceMeta.attributeVal(u"preset"), muse::String(u"17"));
+    }
+
+    static void checkRestoredConfiguration(const muse::audio::AudioInputParams& restored)
+    {
+        ASSERT_EQ(restored.configuration.count("state"), 1U);
+        EXPECT_EQ(restored.configuration.at("state"), std::string("a\0b", 3));
+    }
+};
+}
+
+void muse::testregistry::registerTests()
+{
+    ::testing::RegisterTest("PlaybackControllerTests", "UnmutedPlaybackTracksAreAudible", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<UnmutedPlaybackTracksAreAudible, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "PersistentOrExcerptMuteMakesTrackInaudible", nullptr, nullptr,
+                            __FILE__, __LINE__,
+                            muse::testregistry::createCase<PersistentOrExcerptMuteMakesTrackInaudible, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "SoloMakesNonSoloTracksInaudible", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<SoloMakesNonSoloTracksInaudible, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "DisabledChordSymbolsTrackIsInaudible", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<DisabledChordSymbolsTrackIsInaudible, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "RangePlaybackOnlyAllowsSelectedTracks", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<RangePlaybackOnlyAllowsSelectedTracks, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "MetronomeIsExcludedAndDoesNotActivateSolo", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<MetronomeIsExcludedAndDoesNotActivateSolo, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "TrackWithoutPlaybackChannelIsInaudible", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<TrackWithoutPlaybackChannelIsInaudible, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "SoloTrackWithoutPlaybackChannelDoesNotMuteLoadedTracks", nullptr, nullptr,
+                            __FILE__, __LINE__,
+                            muse::testregistry::createCase<SoloTrackWithoutPlaybackChannelDoesNotMuteLoadedTracks, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "RememberedInputSlotsFollowPartOrder", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<RememberedInputSlotsFollowPartOrder, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "RememberedInputSlotsSeparateMetronomeAndChords", nullptr, nullptr,
+                            __FILE__, __LINE__,
+                            muse::testregistry::createCase<RememberedInputSlotsSeparateMetronomeAndChords, ::testing::Test>);
+    ::testing::RegisterTest("PlaybackControllerTests", "RememberedInputSlotJsonRoundTrip", nullptr, nullptr,
+                            __FILE__, __LINE__, muse::testregistry::createCase<RememberedInputSlotJsonRoundTrip, ::testing::Test>);
 }

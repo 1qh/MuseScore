@@ -22,9 +22,13 @@
 #ifndef MU_PLAYBACK_PLAYBACKCONTROLLERMOCK_H
 #define MU_PLAYBACK_PLAYBACKCONTROLLERMOCK_H
 
+#include "async/channel.h"
+#include "gtest/gtest.h"
+#include "engraving/types/types.h"
 #include <gmock/gmock.h>
 
 #include "playback/iplaybackcontroller.h"
+#include "testing/methodmock.h"
 
 namespace mu::playback {
 class PlaybackControllerMock : public IPlaybackController
@@ -44,16 +48,51 @@ public:
     MOCK_METHOD(muse::async::Notification, currentTrackSequenceIdChanged, (), (const, override));
 
     MOCK_METHOD(const InstrumentTrackIdMap&, instrumentTrackIdMap, (), (const, override));
-    MOCK_METHOD(engraving::InstrumentTrackIdSet, audibleInstrumentTrackIds, (), (const, override));
+private:
+    using MockSignature9 = engraving::InstrumentTrackIdSet();
+    mutable muse::testregistry::MethodMock<MockSignature9> m_method9;
+public:
+    auto audibleInstrumentTrackIds() const -> engraving::InstrumentTrackIdSet override
+    {
+        return m_method9.invoke(this, "audibleInstrumentTrackIds");
+    }
 
-    MOCK_METHOD(const AuxTrackIdMap&, auxTrackIdMap, (), (const, override));
+    auto gmock_audibleInstrumentTrackIds() const -> ::testing::MockSpec<MockSignature9>
+    {
+        return m_method9.expect(this);
+    }
+
+    auto gmock_audibleInstrumentTrackIds(const ::testing::internal::WithoutMatchers& withoutMatchers,
+                                         ::testing::internal::Function<MockSignature9>* function) const -> ::testing::MockSpec<MockSignature9>
+    {
+        static_cast<void>(withoutMatchers);
+        static_cast<void>(function);
+        return m_method9.any(this);
+    }
 
     MOCK_METHOD(muse::async::Channel<muse::audio::TrackId>, trackAdded, (), (const, override));
     MOCK_METHOD(muse::async::Channel<muse::audio::TrackId>, trackRemoved, (), (const, override));
-    MOCK_METHOD(muse::async::Channel<bool>, playbackInitedChanged, (), (const, override));
+private:
+    using MockSignature12 = muse::async::Channel<bool>();
+    mutable muse::testregistry::MethodMock<MockSignature12> m_method12;
+public:
+    auto playbackInitedChanged() const -> muse::async::Channel<bool> override
+    {
+        return m_method12.invoke(this, "playbackInitedChanged");
+    }
 
-    MOCK_METHOD(std::string, auxChannelName, (muse::audio::aux_channel_idx_t), (const, override));
-    MOCK_METHOD((muse::async::Channel<muse::audio::aux_channel_idx_t, std::string>), auxChannelNameChanged, (), (const, override));
+    auto gmock_playbackInitedChanged() const -> ::testing::MockSpec<MockSignature12>
+    {
+        return m_method12.expect(this);
+    }
+
+    auto gmock_playbackInitedChanged(const ::testing::internal::WithoutMatchers& withoutMatchers,
+                                     ::testing::internal::Function<MockSignature12>* function) const -> ::testing::MockSpec<MockSignature12>
+    {
+        static_cast<void>(withoutMatchers);
+        static_cast<void>(function);
+        return m_method12.any(this);
+    }
 
     MOCK_METHOD(muse::async::Promise<muse::audio::SoundPresetList>, availableSoundPresets, (const engraving::InstrumentTrackId&), (const,
                                                                                                                                    override));
@@ -94,10 +133,6 @@ public:
 
     MOCK_METHOD(void, setNotation, (notation::INotationPtr), (override));
     MOCK_METHOD(void, setIsExportingAudio, (bool), (override));
-
-    MOCK_METHOD((const std::map<muse::audio::TrackId, muse::audio::AudioResourceMeta>&), onlineSounds, (), (const, override));
-    MOCK_METHOD(muse::async::Notification, onlineSoundsChanged, (), (const, override));
-    MOCK_METHOD(muse::Progress, onlineSoundsProcessingProgress, (), (const, override));
 };
 }
 

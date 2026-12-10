@@ -19,7 +19,13 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include <QString>
+#include <utility>
+#include <QVariant>
+#include <QMap>
+#include <vector>
 #include "inputresourceitem.h"
+#include <boost/range/algorithm/sort.hpp>
 
 #include <limits>
 #include <optional>
@@ -45,7 +51,6 @@ using namespace muse::audio::synth;
 static const QString VST_MENU_ITEM_ID("VST3");
 static const QString SOUNDFONTS_MENU_ITEM_ID("SoundFonts");
 static const QString MUSE_MENU_ITEM_ID("MuseSounds");
-static const QString GET_MORE_SOUNDS_ID("getMoreSounds");
 
 static const muse::String MS_BASIC_SOUNDFONT_NAME(u"MS Basic");
 
@@ -114,11 +119,6 @@ void InputResourceItem::requestAvailableResources()
             result << buildSoundFontItems(sfResourcesSearch->second);
         }
 
-        result << buildSeparator();
-        QVariantMap getMore =  buildExternalLinkMenuItem(GET_MORE_SOUNDS_ID, muse::qtrc("playback", "Get more sounds"));
-        getMore["alwaysAppend"] = true; // Always add this to the end of our lists, ignoring filters
-        result << getMore;
-
         emit availableResourceListResolved(result);
     })
     .onReject(this, [](const int errCode, const std::string& errText) {
@@ -130,11 +130,6 @@ void InputResourceItem::requestAvailableResources()
 
 void InputResourceItem::handleMenuItem(const QString& menuItemId)
 {
-    if (menuItemId == GET_MORE_SOUNDS_ID) {
-        museHubLauncher()->open(musesounds::MuseHubPage::MuseSounds, "mixer_sounds");
-        return;
-    }
-
     AudioResourceType newResourceType = AudioResourceType::Undefined;
     AudioResourceId newResourceId;
     parseAudioResourceTypeAndId(menuItemId, newResourceType, newResourceId);
@@ -334,7 +329,7 @@ QVariantMap InputResourceItem::buildVstMenuItem(const ResourceByVendorMap& resou
                          /*includeInFilteredLists*/ false);
 }
 
-QVariantList InputResourceItem::buildSoundFontItems(const ResourceByVendorMap& resourcesByVendor) const
+auto InputResourceItem::buildSoundFontItems(const ResourceByVendorMap& resourcesByVendor) const -> QVariantList
 {
     // Get info about current resource
     const muse::String& currentSoundFontName = m_currentInputParams.resourceMeta.attributeVal(SOUNDFONT_NAME_ATTRIBUTE);
@@ -362,10 +357,10 @@ QVariantList InputResourceItem::buildSoundFontItems(const ResourceByVendorMap& r
             resourcesBySoundFont[soundFontName].push_back(resourceMeta);
 
             bool bankOk = false;
-            int bank = resourceMeta.attributeVal(PRESET_BANK_ATTRIBUTE).toInt(&bankOk);
+            int const bank = resourceMeta.attributeVal(PRESET_BANK_ATTRIBUTE).toInt(&bankOk);
             if (bankOk) {
-                auto it = lowestBankBySoundFont.find(soundFontName);
-                if (it == lowestBankBySoundFont.end() || bank < it->second) {
+                auto const bankEntry = lowestBankBySoundFont.find(soundFontName);
+                if (bankEntry == lowestBankBySoundFont.end() || bank < bankEntry->second) {
                     lowestBankBySoundFont[soundFontName] = bank;
                 }
             }
@@ -379,18 +374,18 @@ QVariantList InputResourceItem::buildSoundFontItems(const ResourceByVendorMap& r
         soundFonts.push_back(pair.first);
     }
 
-    auto lowestBank = [&lowestBankBySoundFont](const muse::String& soundFont) {
-        auto it = lowestBankBySoundFont.find(soundFont);
-        return it == lowestBankBySoundFont.end() ? std::numeric_limits<int>::max() : it->second;
+    auto lowestBank = [&lowestBankBySoundFont](const muse::String& soundFont) -> int {
+        auto const bankEntry = lowestBankBySoundFont.find(soundFont);
+        return bankEntry == lowestBankBySoundFont.end() ? std::numeric_limits<int>::max() : bankEntry->second;
     };
 
-    std::sort(soundFonts.begin(), soundFonts.end(), [&lowestBank](const muse::String& s1, const muse::String& s2) {
-        const int b1 = lowestBank(s1);
-        const int b2 = lowestBank(s2);
-        if (b1 != b2) {
-            return b1 < b2;
+    boost::range::sort(soundFonts, [&lowestBank](const muse::String& first, const muse::String& second) -> bool {
+        const int firstBank = lowestBank(first);
+        const int secondBank = lowestBank(second);
+        if (firstBank != secondBank) {
+            return firstBank < secondBank;
         }
-        return muse::strings::lessThanCaseInsensitive(s1, s2);
+        return muse::strings::lessThanCaseInsensitive(first, second);
     });
 
     QVariantList items;
@@ -404,7 +399,8 @@ QVariantList InputResourceItem::buildSoundFontItems(const ResourceByVendorMap& r
         if (soundFont == MS_BASIC_SOUNDFONT_NAME) {
             items << buildMsBasicMenuItem(resourcesBySoundFont[soundFont], isCurrentSoundFont, currentPreset);
         } else {
-            items << buildSoundFontSection(soundFont, resourcesBySoundFont[soundFont], isCurrentSoundFont, currentPreset);
+            items << buildSoundFontMenuItem(soundFont, resourcesBySoundFont[soundFont], isCurrentSoundFont,
+                                            currentPreset).value("subitems").toList();
         }
     }
 
@@ -516,7 +512,7 @@ QVariantMap InputResourceItem::buildMsBasicMenuItem(const AudioResourceMetaList&
                          /*isFilterCategory*/ true);
 }
 
-QVariantList InputResourceItem::buildSoundFontSection(const muse::String& soundFont,
+QVariantMap InputResourceItem::buildSoundFontMenuItem(const muse::String& soundFont,
                                                       const audio::AudioResourceMetaList& availableResources,
                                                       bool isCurrentSoundFont,
                                                       const std::optional<midi::Program>& currentPreset) const
@@ -536,32 +532,32 @@ QVariantList InputResourceItem::buildSoundFontSection(const muse::String& soundF
 
     // A non-clickable header names the font; its presets follow as rows, so every sound is 1 click away
     QVariantMap header;
-    header["id"] = (soundFont + u"\\section").toQString();
-    header["title"] = soundFont.toQString();
-    header["enabled"] = false;
-    header["checkable"] = false;
-    header["isSectionHeader"] = true;
-    header["includeInFilteredLists"] = false;
-    header["subitems"] = QVariantList();
+    header.insert("id", (soundFont + u"\\section").toQString());
+    header.insert("title", soundFont.toQString());
+    header.insert("enabled", false);
+    header.insert("checkable", false);
+    header.insert("isSectionHeader", true);
+    header.insert("includeInFilteredLists", false);
+    header.insert("subitems", QVariantList());
 
     QVariantList items;
     items << header;
 
     for (const auto& [program, resourceMeta] : resourcesByProgram) {
-        bool isCurrentPreset = isCurrentSoundFont && currentPreset.has_value() && currentPreset.value() == program;
+        bool const isCurrentPreset = isCurrentSoundFont && currentPreset.has_value() && currentPreset.value() == program;
 
         QString presetName = resourceMeta.attributeVal(PRESET_NAME_ATTRIBUTE);
         if (presetName.isEmpty()) {
             presetName = muse::qtrc("playback", "Preset %1").arg(program.program);
         }
 
-        QString itemId = makeMenuResourceItemId(AudioResourceType::FluidSoundfont, QString::fromStdString(resourceMeta.id));
+        QString const itemId = makeMenuResourceItemId(AudioResourceType::FluidSoundfont, QString::fromStdString(resourceMeta.id));
         QVariantMap row = buildMenuItem(itemId, presetName, isCurrentPreset);
-        row["scrollTo"] = isCurrentPreset;
+        row.insert("scrollTo", isCurrentPreset);
         items << row;
     }
 
-    return items;
+    return { { "subitems", items } };
 }
 
 void InputResourceItem::updateAvailableResources(const AudioResourceMetaList& availableResources)
