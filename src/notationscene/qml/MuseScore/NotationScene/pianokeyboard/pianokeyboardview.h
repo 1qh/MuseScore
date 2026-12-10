@@ -22,15 +22,30 @@
 
 #pragma once
 
+#include <QIntegerForSize>
+#include <optional>
+#include "audio/common/audiotypes.h"
+#include "engraving/types/types.h"
+#include <QObject>
 #include "async/asyncable.h"
 
 #include "uicomponents/qml/Muse/UiComponents/quickpaintedview.h"
 
 #include "modularity/ioc.h"
 #include "notation/inotationconfiguration.h"
+#include "notation/inotationplayback.h"
 #include "ui/iuiconfiguration.h"
 
 #include "pianokeyboardtypes.h"
+
+class QPainter;
+
+namespace mu::notation {
+class INotationConfiguration;
+}
+namespace muse::ui {
+class IUiConfiguration;
+}
 
 namespace mu::notation {
 class PianoKeyboardController;
@@ -41,6 +56,7 @@ class PianoKeyboardView : public muse::uicomponents::QuickPaintedView, public mu
 
     Q_PROPERTY(int numberOfKeys READ numberOfKeys WRITE setNumberOfKeys NOTIFY numberOfKeysChanged)
     Q_PROPERTY(qreal keyWidthScaling READ keyWidthScaling WRITE setScaling NOTIFY keyWidthScalingChanged)
+    Q_PROPERTY(qreal fittedHeight READ fittedHeight NOTIFY fittedHeightChanged)
 
     Q_PROPERTY(qreal scrollBarPosition READ scrollBarPosition WRITE setScrollBarPosition NOTIFY scrollBarChanged)
     Q_PROPERTY(qreal scrollBarSize READ scrollBarSize NOTIFY scrollBarChanged)
@@ -55,7 +71,10 @@ public:
     Q_INVOKABLE void init();
 
     void paint(QPainter* painter) override;
+    void paintPlayback(QPainter* painter, const INotationPlaybackPtr& playback, const engraving::InstrumentTrackIdSet& tracks,
+                       std::optional<muse::audio::secs_t> position);
 
+    auto fittedHeight() const -> qreal;
     int numberOfKeys() const;
     void setNumberOfKeys(int number);
 
@@ -70,6 +89,7 @@ public:
 signals:
     void numberOfKeysChanged();
     void keyWidthScalingChanged();
+    void fittedHeightChanged();
 
     void scrollBarChanged();
 
@@ -118,6 +138,7 @@ private:
     std::map<KeyState, QColor> m_blackKeyBottomPieceStateColors;
 
     qreal m_keyWidthScaling = 1.0;
+    qreal m_fittedHeight = 0.0;
     qreal m_scrollOffset = 0.0;
     qreal m_spacing = 0.0;
 

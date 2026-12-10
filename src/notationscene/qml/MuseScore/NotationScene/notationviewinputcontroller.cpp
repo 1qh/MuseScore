@@ -19,6 +19,12 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "notation/inotationconfiguration.h"
+#include "ui/iuiconfiguration.h"
+#include <QWheelEvent>
+#include <QKeyEvent>
+#include <QtMinMax>
+#include <QPoint>
 #include "notationviewinputcontroller.h"
 
 #include <set>
@@ -637,8 +643,12 @@ void NotationViewInputController::wheelEvent(QWheelEvent* event)
         stepsX = dx / static_cast<qreal>(PIXELSSTEPSFACTOR);
         stepsY = dy / static_cast<qreal>(PIXELSSTEPSFACTOR);
     } else if (!stepsScrolled.isNull()) {
-        dx = (stepsScrolled.x() * qMax(2.0, m_view->width() / 10.0)) / QWheelEvent::DefaultDeltasPerStep;
-        dy = (stepsScrolled.y() * qMax(2.0, m_view->height() / 10.0)) / QWheelEvent::DefaultDeltasPerStep;
+        constexpr qreal MIN_SCROLL_DISTANCE = 2.0;
+        constexpr qreal VIEW_SCROLL_DIVISOR = 10.0;
+        dx = static_cast<int>((stepsScrolled.x() * qMax(MIN_SCROLL_DISTANCE, m_view->width() / VIEW_SCROLL_DIVISOR))
+                              / static_cast<qreal>(QWheelEvent::DefaultDeltasPerStep));
+        dy = static_cast<int>((stepsScrolled.y() * qMax(MIN_SCROLL_DISTANCE, m_view->height() / VIEW_SCROLL_DIVISOR))
+                              / static_cast<qreal>(QWheelEvent::DefaultDeltasPerStep));
         stepsX = static_cast<qreal>(stepsScrolled.x()) / static_cast<qreal>(QWheelEvent::DefaultDeltasPerStep);
         stepsY = static_cast<qreal>(stepsScrolled.y()) / static_cast<qreal>(QWheelEvent::DefaultDeltasPerStep);
     }

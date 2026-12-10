@@ -449,4 +449,17 @@ Item {
         height: root.height
         anchors.right: root.right
     }
+    Binding {
+        property: "implicitHeight"
+        target: root
+        value: soundTitleLabel.height + Math.max(rowLayout.height, panelDisabledLabel.visible
+                                                 ? panelDisabledLabel.implicitHeight : 0)
+    }
+    Binding {
+        property: "implicitWidth"
+        target: root
+        value: Math.max(rowLayout.implicitWidth, soundTitleLabel.implicitWidth + soundTitleIcon.implicitWidth
+                        + soundTitleIcon.anchors.rightMargin + soundTitleLabel.anchors.rightMargin,
+                        panelDisabledLabel.visible ? panelDisabledLabel.implicitWidth : 0)
+    }
 }

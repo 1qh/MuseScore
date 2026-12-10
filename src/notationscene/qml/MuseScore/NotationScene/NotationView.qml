@@ -29,7 +29,6 @@ import QtQuick.Controls
 import Muse.Ui
 import Muse.UiComponents
 import MuseScore.NotationScene
-import MuseScore.Braille
 import MuseScore.Playback
 
 import "internal"
@@ -82,10 +81,13 @@ FocusScope {
 
             navigationPanel.section: navSec
             navigationPanel.order: 1
+
+            // The score fills the window: open scores are switched from the Window menu
+            visible: false
         }
-
-        SeparatorLine { visible: tabPanel.visible }
-
+        SeparatorLine {
+            visible: tabPanel.visible
+        }
         SplitView {
             id: splitView
 
@@ -100,13 +102,21 @@ FocusScope {
 
                 horizontalScrollbarSize: notationView.horizontalScrollbarSize
                 startHorizontalScrollPosition: notationView.startHorizontalScrollPosition
-
-                verticalScrollbarSize: notationView.verticalScrollbarSize
                 startVerticalScrollPosition: notationView.startVerticalScrollPosition
+                verticalScrollbarSize: notationView.verticalScrollbarSize
+
+                onPinchToZoom: function (scale, pos) {
+                    notationView.pinchToZoom(scale, pos);
+                }
+                onScrollHorizontal: function (newPos) {
+                    notationView.scrollHorizontal(newPos);
+                }
+                onScrollVertical: function (newPos) {
+                    notationView.scrollVertical(newPos);
+                }
 
                 NotationPaintView {
                     id: notationView
-                    anchors.fill: parent
 
                     property NavigationPanel navigationPanel: NavigationPanel {
                         name: "ScoreView"
@@ -116,11 +126,33 @@ FocusScope {
                         order: tabPanel.navigationPanel.order + 1
                     }
 
+                    anchors.fill: parent
+
+                    onActiveFocusRequested: {
+                        fakeNavCtrl.requestActive();
+                    }
+                    onHideContextMenuRequested: {
+                        contextMenuLoader.close();
+                    }
+                    onHideElementPopupRequested: {
+                        popUpLoader.updateShow(AbstractElementPopupModel.TYPE_UNDEFINED);
+                    }
+                    onShowContextMenuRequested: function (elementType, viewPos) {
+                        contextMenuModel.loadItems(elementType);
+                        contextMenuLoader.show(viewPos, contextMenuModel.items);
+                    }
+                    onShowElementPopupRequested: function (popupType) {
+                        popUpLoader.updateShow(popupType);
+                    }
+                    onViewportChanged: {
+                        notationNavigator.setCursorRect(viewport);
+                    }
+
                     NavigationControl {
                         id: fakeNavCtrl
                         name: "Score"
-                        enabled: notationView.enabled && notationView.visible
 
+                        enabled: notationView.enabled && notationView.visible
                         panel: notationView.navigationPanel
                         order: 1
 
@@ -136,12 +168,10 @@ FocusScope {
                             }
                         }
                     }
-
                     NavigationFocusBorder {
                         navigationCtrl: fakeNavCtrl
                         drawOutsideParent: false
                     }
-
                     Rectangle {
                         id: playbackCursor
 
@@ -149,59 +179,20 @@ FocusScope {
                             notationView.setPlaybackCursorItem(playbackCursor)
                         }
                     }
-
-                    onActiveFocusRequested: {
-                        fakeNavCtrl.requestActive()
-                    }
-
-                    onShowContextMenuRequested: function (elementType, viewPos) {
-                        contextMenuModel.loadItems(elementType)
-                        contextMenuLoader.show(viewPos, contextMenuModel.items)
-                    }
-
-                    onHideContextMenuRequested: {
-                        contextMenuLoader.close()
-                    }
-
-                    onShowElementPopupRequested: function (popupType) {
-                        popUpLoader.updateShow(popupType);
-                    }
-
-                    onHideElementPopupRequested: {
-                        popUpLoader.updateShow(AbstractElementPopupModel.TYPE_UNDEFINED);
-                    }
-
-                    onViewportChanged: {
-                        notationNavigator.setCursorRect(viewport)
-                    }
-
                     ContextMenuLoader {
                         id: contextMenuLoader
 
-                        onHandleMenuItem: function(itemId) {
+                        onClosed: notationView.onContextMenuIsOpenChanged(false)
+                        onHandleMenuItem: function (itemId) {
                             contextMenuModel.handleMenuItem(itemId)
                         }
-
                         onOpened: notationView.onContextMenuIsOpenChanged(true)
-                        onClosed: notationView.onContextMenuIsOpenChanged(false)
                     }
-
                     ElementPopupLoader {
                         id: popUpLoader
 
-                        notationViewNavigationSection: navSec
-                        navigationOrderStart: notationView.navigationPanel.order + 1
-
                         property int popupType: AbstractElementPopupModel.TYPE_UNDEFINED
                         property bool updateShowScheduled: false
-
-                        function updateShow(popupType) {
-                            this.popupType = popupType;
-                            if (!updateShowScheduled) {
-                                Qt.callLater(doUpdateShow)
-                                updateShowScheduled = true;
-                            }
-                        }
 
                         function doUpdateShow() {
                             updateShowScheduled = false;
@@ -212,49 +203,31 @@ FocusScope {
                                 close();
                             }
                         }
-
-                        onOpened: function(popupType) {
-                            notationView.onElementPopupIsOpenChanged(popupType)
+                        function updateShow(popupType) {
+                            this.popupType = popupType;
+                            if (!updateShowScheduled) {
+                                Qt.callLater(doUpdateShow);
+                                updateShowScheduled = true;
+                            }
                         }
+
+                        navigationOrderStart: notationView.navigationPanel.order + 1
+                        notationViewNavigationSection: navSec
 
                         onClosed: {
                             notationView.onElementPopupIsOpenChanged(AbstractElementPopupModel.TYPE_UNDEFINED)
                         }
+                        onOpened: function (popupType) {
+                            notationView.onElementPopupIsOpenChanged(popupType);
+                        }
                     }
-
-                    NotationRegionsBeingProcessedView {
-                        notationViewRect: Qt.rect(notationView.x, notationView.y, notationView.width, notationView.height)
-                        notationViewMatrix: notationView.matrix
-                    }
-                }
-
-                onPinchToZoom: function(scale, pos) {
-                    notationView.pinchToZoom(scale, pos)
-                }
-
-                onScrollHorizontal: function(newPos) {
-                    notationView.scrollHorizontal(newPos)
-                }
-
-                onScrollVertical: function(newPos) {
-                    notationView.scrollVertical(newPos)
                 }
             }
-
             Loader {
                 id: notationNavigator
 
                 readonly property NotationNavigator navigatorItem: item as NotationNavigator
-
                 property var orientation: navigatorItem?.orientation ?? Qt.Horizontal
-
-                visible: false
-
-                SplitView.preferredHeight: 100
-                SplitView.preferredWidth: 100
-                SplitView.minimumWidth: 30
-                SplitView.minimumHeight: 30
-
                 sourceComponent: visible ? navigatorComp : null
 
                 function setCursorRect(viewport) {
@@ -262,38 +235,17 @@ FocusScope {
                         navigatorItem.setCursorRect(viewport)
                     }
                 }
-            }
+                visible: false
+                SplitView.preferredHeight: 100
+                SplitView.preferredWidth: 100
+                SplitView.minimumWidth: 30
 
-            Loader {
-                id: brailleViewLoader
-
-                readonly property int navigationOrder: popUpLoader.navigationOrderEnd + 1
-
-                active: false
-                visible: active
-
-                SplitView.fillWidth: true
-                SplitView.preferredHeight: 50
                 SplitView.minimumHeight: 30
-
-                sourceComponent: BrailleView {
-                    navigationPanel.section: navSec
-                    navigationPanel.order: brailleViewLoader.navigationOrder
-
-                    navigationPanel.onActiveChanged: function (active) {
-                        if (active) {
-                            notationView.navigationPanel.setActive(false);
-                            fakeNavCtrl.setActive(false);
-                        }
-                    }
-                }
             }
-
             Component {
                 id: navigatorComp
 
                 NotationNavigator {
-
                     property bool isVertical: orientation === Qt.Vertical
 
                     objectName: root.name + "Navigator"
@@ -301,8 +253,7 @@ FocusScope {
                     Component.onCompleted: {
                         load()
                     }
-
-                    onMoveNotationRequested: function(dx, dy) {
+                    onMoveNotationRequested: function (dx, dy) {
                         notationView.moveCanvas(dx, dy)
                     }
                 }
@@ -336,18 +287,21 @@ FocusScope {
                 ]
             }
         }
-
         SearchPopup {
             id: searchPopup
 
             Layout.fillWidth: true
-
+            navigationOrderStart: popUpLoader.navigationOrderEnd + 1
             navigationPanel.section: navSec
-            navigationOrderStart: brailleViewLoader.navigationOrder + 1
 
             onClosed: {
                 fakeNavCtrl.requestActive()
             }
         }
+    }
+    QtObject {
+        id: brailleViewLoader
+
+        property bool active: false
     }
 }

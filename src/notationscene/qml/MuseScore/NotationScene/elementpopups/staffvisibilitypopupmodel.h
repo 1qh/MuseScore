@@ -70,7 +70,7 @@ private:
     void componentComplete() override {}
     void doInit();
 
-    std::unique_ptr<EmptyStavesVisibilityModel> m_emptyStavesVisibilityModel = nullptr;
+    std::unique_ptr<EmptyStavesVisibilityModel> m_emptyStavesVisibilityModel;
     size_t m_systemIndex = 0;
 };
 

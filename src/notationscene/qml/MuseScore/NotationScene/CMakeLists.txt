@@ -20,9 +20,11 @@
 
 muse_create_qml_module(notationscene_qml FOR notationscene)
 
+find_package(Boost REQUIRED CONFIG)
+target_link_libraries(notationscene_qml PRIVATE Boost::headers)
+
 if (MUE_BUILD_BRAILLE_QML)
     set(MAYBE_BRAILLE_QML
-        TARGET braille_qml
     )
 else()
     set(MAYBE_BRAILLE_QML)

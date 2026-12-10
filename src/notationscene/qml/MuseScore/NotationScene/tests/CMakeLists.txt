@@ -19,6 +19,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 set(MODULE_TEST notationscene_qml_tests)
+set(MODULE_TEST_DEF MUSE_TEST_REGISTER=1)
 
 set(MODULE_TEST_SRC
     ${PROJECT_SOURCE_DIR}/src/engraving/tests/utils/scorerw.cpp

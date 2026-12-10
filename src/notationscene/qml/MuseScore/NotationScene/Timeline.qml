@@ -27,18 +27,23 @@ import MuseScore.NotationScene
 
 Item {
     id: root
-
     property alias navigationSection: navPanel.section
+
     property alias contentNavigationPanelOrderStart: navPanel.order
+
+    implicitHeight: timelineView.implicitHeight
+    implicitWidth: timelineView.implicitWidth
 
     NavigationPanel {
         id: navPanel
         name: "TimelineSection"
+
         direction: NavigationPanel.Vertical
         enabled: root.enabled && root.visible
     }
-
     TimelineView {
+        id: timelineView
+
         anchors.fill: parent
     }
 }

@@ -32,13 +32,54 @@ import MuseScore.NotationScene
 
 Item {
     id: root
-
     property var navigationSection: null
+
     property int navigationOrderStart: 0
 
+    implicitHeight: listView.count * rowSize.implicitHeight + Math.max(0, listView.count - 1) * listView.spacing
+    implicitWidth: measurementColumn.implicitWidth
+
+    ListItemBlank {
+        id: rowSize
+
+        visible: false
+    }
+    Column {
+        id: measurementColumn
+
+        visible: false
+
+        Repeater {
+            model: undoHistoryModel
+
+            delegate: Item {
+                id: measurement
+
+                required property int index
+                required property string text
+
+                height: rowSize.implicitHeight
+                width: measuredText.implicitWidth + 12 + 16 + 6 + 12
+
+                StyledTextLabel {
+                    id: measuredText
+
+                    font: measurement.index === undoHistoryModel.currentIndex ? UiEngine.liteTheme.bodyBoldFont :
+                                                                                measurement.index
+                                                                                > undoHistoryModel.currentIndex ? Qt.font(
+                                                                                                                      Object.assign(
+                                                                                                                          {}, UiEngine.liteTheme.bodyFont,
+                                                                                                                          {
+                                                                                                                              italic: true
+                                                                                                                          })) : UiEngine.liteTheme.bodyFont
+                    text: measurement.text
+                }
+            }
+        }
+    }
     StyledListView {
         id: listView
-
+        contentWidth: Math.max(width, root.implicitWidth)
         objectName: "Undo/redo history"
 
         anchors.fill: parent
@@ -66,6 +107,7 @@ Item {
             navigation.order: index
             navigation.accessible.name: text
             navigation.accessible.row: index
+            width: listView.contentWidth
 
             onClicked: {
                 undoHistoryModel.undoRedoToIndex(index)
@@ -75,7 +117,6 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
-
                 spacing: 6
 
                 Item {
@@ -84,29 +125,29 @@ Item {
 
                     StyledIconLabel {
                         id: checkMark
+
                         anchors.centerIn: parent
                         iconCode: IconCode.TICK_RIGHT_ANGLE
                         visible: listItem.ListView.isCurrentItem
                     }
                 }
-
                 StyledTextLabel {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignLeft
-
                     text: listItem.text
                     font: {
                         if (listItem.ListView.isCurrentItem) {
-                            return ui.theme.bodyBoldFont
+                            return UiEngine.liteTheme.bodyBoldFont;
                         }
 
                         if (listItem.isRedoable) {
-                            return Qt.font(Object.assign({}, ui.theme.bodyFont, { italic: true }))
+                            return Qt.font(Object.assign({}, UiEngine.liteTheme.bodyFont, {
+                                                             italic: true
+                                                         }));
                         }
 
-                        return ui.theme.bodyFont
+                        return UiEngine.liteTheme.bodyFont;
                     }
-
                     opacity: listItem.isRedoable ? 0.7 : 1
                 }
             }

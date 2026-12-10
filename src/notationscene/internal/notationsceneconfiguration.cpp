@@ -20,7 +20,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "types/val.h"
 #include "notationsceneconfiguration.h"
+#include "inotationsceneconfiguration.h"
 
 #include "settings.h"
 
@@ -62,7 +64,7 @@ void NotationSceneConfiguration::init()
         m_isLimitCanvasScrollAreaChanged.notify();
     });
 
-    settings()->setDefaultValue(PIANO_KEYBOARD_NUMBER_OF_KEYS, Val(88));
+    settings()->setDefaultValue(PIANO_KEYBOARD_NUMBER_OF_KEYS, Val(DEFAULT_PIANO_KEYBOARD_NUMBER_OF_KEYS));
     m_pianoKeyboardNumberOfKeys.val = settings()->value(PIANO_KEYBOARD_NUMBER_OF_KEYS).toInt();
     settings()->valueChanged(PIANO_KEYBOARD_NUMBER_OF_KEYS).onReceive(this, [this](const Val& val) {
         m_pianoKeyboardNumberOfKeys.set(val.toInt());

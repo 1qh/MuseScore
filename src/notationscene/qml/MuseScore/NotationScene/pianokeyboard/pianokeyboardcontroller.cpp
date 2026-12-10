@@ -19,7 +19,26 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "notation/inotationconfiguration.h"
+#include "notation/inotationinteraction.h"
+#include "notation/inotationmidiinput.h"
+#include "notation/inotationparts.h"
+#include <algorithm>
+#include "engraving/dom/note.h"
+#include "context/iplaybackstate.h"
+#include <memory>
+#include "playback/iplaybackcontroller.h"
 #include "pianokeyboardcontroller.h"
+#include <boost/algorithm/cxx11/any_of.hpp>
+
+#include <unordered_map>
+#include <utility>
+
+#include "audio/common/audiotypes.h"
+#include "engraving/types/types.h"
+#include "global/containers.h"
+#include "midi/midievent.h"
+#include "pianokeyboardtypes.h"
 
 #include "log.h"
 
@@ -27,7 +46,6 @@
 #include "notation/inotationsolomutestate.h"
 
 using namespace mu::notation;
-using namespace muse::midi;
 
 PianoKeyboardController::PianoKeyboardController(const muse::modularity::ContextPtr& iocCtx)
     : muse::Contextable(iocCtx)
@@ -42,34 +60,34 @@ void PianoKeyboardController::init()
     m_isInitialized = true;
     onNotationChanged();
 
-    auto globalContext = context();
+    auto const globalContext = context();
     if (!globalContext) {
         return;
     }
-    globalContext->currentNotationChanged().onNotify(this, [this]() {
+    globalContext->currentNotationChanged().onNotify(this, [this](auto&&...) -> void {
         onNotationChanged();
     });
 
-    globalContext->currentMasterNotationChanged().onNotify(this, [this]() { onMasterNotationChanged(); });
-    auto playbackState = globalContext->playbackState();
+    globalContext->currentMasterNotationChanged().onNotify(this, [this](auto&&...) -> void { onMasterNotationChanged(); });
+    auto const playbackState = globalContext->playbackState();
     if (!playbackState) {
         return;
     }
-    playbackState->playbackStatusChanged().onReceive(this, [this](muse::audio::PlaybackStatus status) {
+    playbackState->playbackStatusChanged().onReceive(this, [this](const muse::audio::PlaybackStatus& status) -> void {
         onPlaybackStatusChanged(status);
     });
-    playbackState->playbackPositionChanged().onReceive(this, [this](muse::audio::secs_t position) {
+    playbackState->playbackPositionChanged().onReceive(this, [this](const muse::audio::secs_t& position) -> void {
         onPlaybackPositionChanged(position);
     });
-    auto controller = playbackController();
+    auto const controller = playbackController();
     if (controller) {
-        controller->playbackInitedChanged().onReceive(this, [this](bool) { refreshPlaybackKeys(); });
-        controller->trackAdded().onReceive(this, [this](muse::audio::TrackId) { refreshPlaybackKeys(); });
-        controller->trackRemoved().onReceive(this, [this](muse::audio::TrackId) { refreshPlaybackKeys(); });
+        controller->playbackInitedChanged().onReceive(this, [this](const bool&) -> void { refreshPlaybackKeys(); });
+        controller->trackAdded().onReceive(this, [this](const muse::audio::TrackId&) -> void { refreshPlaybackKeys(); });
+        controller->trackRemoved().onReceive(this, [this](const muse::audio::TrackId&) -> void { refreshPlaybackKeys(); });
     }
-    auto configuration = notationConfiguration();
+    auto const configuration = notationConfiguration();
     if (configuration) {
-        configuration->isPlayChordSymbolsChanged().onNotify(this, [this]() { refreshPlaybackKeys(); });
+        configuration->isPlayChordSymbolsChanged().onNotify(this, [this](auto&&...) -> void { refreshPlaybackKeys(); });
     }
     onPlaybackStatusChanged(playbackState->playbackStatus());
 }
@@ -88,27 +106,44 @@ void PianoKeyboardController::setPlaybackTrackingEnabled(bool enabled)
     if (!m_isInitialized || m_playbackStatus != muse::audio::PlaybackStatus::Running || m_isWaitingForCountIn) {
         return;
     }
-    auto globalContext = context();
-    auto playbackState = globalContext ? globalContext->playbackState() : nullptr;
+    auto const globalContext = context();
+    auto const playbackState = globalContext ? globalContext->playbackState() : nullptr;
     if (playbackState) {
         updatePlaybackKeys(playbackState->playbackPosition(), true);
     }
 }
 
-KeyState PianoKeyboardController::keyState(piano_key_t key) const
+auto PianoKeyboardController::keyPlaybackLayer(piano_key_t key) const -> size_t
 {
-    if (m_pressedKey == key || m_playbackKeys.find(key) != m_playbackKeys.cend()) {
-        return KeyState::Played;
+    if (key >= m_playbackKeys.size()) {
+        return 0;
     }
+    if (m_pressedKey == key) {
+        return livePlaybackLayer();
+    }
+    //! NOTE The owner's own notes keep their colour whether or not the score plays
+    if (boost::algorithm::any_of(m_liveKeys, [key](const auto& channel) -> bool { return channel.at(key); })) {
+        return livePlaybackLayer();
+    }
+    if (m_playbackKeys.at(key) != 0 || m_playbackStatus == muse::audio::PlaybackStatus::Running) {
+        return m_playbackKeys.at(key);
+    }
+    //! NOTE Outside playback a selected note lights in its own staff's colour, never in the theme's grey
+    const auto selected = m_selectionLayers.find(key);
+    return selected == m_selectionLayers.cend() ? 0 : selected->second;
+}
 
+auto PianoKeyboardController::keyState(piano_key_t key) const -> KeyState
+{
+    if (m_playbackStatus == muse::audio::PlaybackStatus::Running) {
+        return KeyState::None;
+    }
     if (m_keys.find(key) != m_keys.cend()) {
         return KeyState::Selected;
     }
-
     if (m_otherNotesInChord.find(key) != m_otherNotesInChord.cend()) {
         return KeyState::OtherInSelectedChord;
     }
-
     return KeyState::None;
 }
 
@@ -165,13 +200,30 @@ void PianoKeyboardController::setHoveredKey(std::optional<piano_key_t> key)
 
 void PianoKeyboardController::onNotationChanged()
 {
+    if (m_notation) {
+        m_notation->midiInput()->noteEventsReceived().disconnect(this);
+        m_notation->midiInput()->notesReceived().disconnect(this);
+        m_notation->interaction()->selectionChanged().disconnect(this);
+        m_notation->soloMuteState()->trackSoloMuteStateChanged().disconnect(this);
+        if (auto const parts = m_notation->parts()) {
+            parts->partsChanged().disconnect(this);
+            parts->scoreOrderChanged().disconnect(this);
+        }
+    }
+    m_liveKeys = {};
     m_notation = currentNotation();
     if (m_notation) {
-        m_notation->soloMuteState()->trackSoloMuteStateChanged().onReceive(this, [this](const engraving::InstrumentTrackId&, const INotationSoloMuteState::SoloMuteState&) {
+        m_notation->soloMuteState()->trackSoloMuteStateChanged().onReceive(this,
+                                                                           [this](const engraving::InstrumentTrackId&,
+                                                                                  const INotationSoloMuteState::SoloMuteState&) -> void {
             refreshPlaybackKeys();
         });
     }
     if (auto notation = currentNotation()) {
+        if (auto const parts = notation->parts()) {
+            parts->partsChanged().onNotify(this, [this](auto&&...) -> void { refreshPlaybackKeys(); });
+            parts->scoreOrderChanged().onNotify(this, [this](auto&&...) -> void { refreshPlaybackKeys(); });
+        }
         notation->interaction()->selectionChanged().onNotify(this, [this]() {
             auto notation = currentNotation();
             if (!notation) {
@@ -194,68 +246,109 @@ void PianoKeyboardController::onNotationChanged()
             refreshPlaybackKeys();
         }, Asyncable::Mode::SetReplace /* FIXME */);
 
+        notation->midiInput()->noteEventsReceived().onReceive(this, [this](const muse::midi::Event& event) -> void {
+            const auto pitch = event.note();
+            const auto channel = event.channel();
+            if (channel >= m_liveKeys.size() || pitch >= m_liveKeys.at(channel).size()) {
+                return;
+            }
+            const bool pressed = event.opcode() == muse::midi::Event::Opcode::NoteOn && event.velocity7() != 0;
+            if (m_liveKeys.at(channel).at(pitch) == pressed) {
+                return;
+            }
+            m_liveKeys.at(channel).at(pitch) = pressed;
+            m_keyStatesChanged.notify();
+        });
+
         notation->midiInput()->notesReceived().onReceive(this, [this](const std::vector<const Note*>& notes) {
             updateNotesKeys(notes, true);
         }, Asyncable::Mode::SetReplace /* FIXME */);
     }
+    refreshPlaybackKeys();
 }
 
-void PianoKeyboardController::updateNotesKeys(const std::vector<const Note*>& receivedNotes, bool isFromMidi)
+void PianoKeyboardController::updateNotesKeys(const std::vector<const Note*>& receivedNotes, bool fromMidi)
 {
     std::unordered_set<piano_key_t> newKeys;
     std::unordered_set<piano_key_t> newOtherNotesInChord;
+    std::unordered_map<piano_key_t, size_t> newSelectionLayers;
 
     const bool useWrittenPitch = notationConfiguration()->midiUseWrittenPitch().val;
 
     for (const mu::engraving::Note* note : receivedNotes) {
+        // the owner's own notes are layer 1; a note of the score takes its staff's layer, as playback does
+        const mu::engraving::staff_idx_t staff = note->staffIdx();
+        const size_t layer = fromMidi ? livePlaybackLayer() : staffPlaybackLayer(staff == muse::nidx ? 0 : staff);
         newKeys.insert(static_cast<piano_key_t>(useWrittenPitch ? note->epitch() : note->ppitch()));
+        newSelectionLayers.emplace(static_cast<piano_key_t>(useWrittenPitch ? note->epitch() : note->ppitch()), layer);
         for (const mu::engraving::Note* otherNote : note->chord()->notes()) {
-            newOtherNotesInChord.insert(static_cast<piano_key_t>(useWrittenPitch ? otherNote->epitch() : otherNote->ppitch()));
+            const auto other = static_cast<piano_key_t>(useWrittenPitch ? otherNote->epitch() : otherNote->ppitch());
+            newOtherNotesInChord.insert(other);
+            newSelectionLayers.emplace(other, layer);
         }
     }
 
-    if (newKeys == m_keys && newOtherNotesInChord == m_otherNotesInChord && isFromMidi == m_isFromMidi) {
+    if (newKeys == m_keys && newOtherNotesInChord == m_otherNotesInChord && fromMidi == m_isFromMidi) {
         return;
     }
     m_keys = std::move(newKeys);
     m_otherNotesInChord = std::move(newOtherNotesInChord);
-    m_isFromMidi = isFromMidi;
+    m_selectionLayers = std::move(newSelectionLayers);
+    m_isFromMidi = fromMidi;
     m_keyStatesChanged.notify();
 }
 
 void PianoKeyboardController::onMasterNotationChanged()
 {
     m_lastPlaybackPosition.reset();
-    m_audibleInstrumentTrackIds.reset();
+    m_playbackTrackLayers.reset();
     refreshPlaybackKeys();
 }
 
 void PianoKeyboardController::onPlaybackStatusChanged(muse::audio::PlaybackStatus status)
 {
-    if (m_playbackStatus == status) return;
+    if (m_playbackStatus == status) {
+        return;
+    }
     m_playbackStatus = status;
     m_lastPlaybackPosition.reset();
-    m_audibleInstrumentTrackIds.reset();
+    m_playbackTrackLayers.reset();
+    const bool liveKeysChanged = boost::algorithm::any_of(m_liveKeys, [](const auto& channel) -> bool {
+        return muse::contains(channel, true);
+    });
+    const bool selectionChanged = !m_keys.empty() || !m_otherNotesInChord.empty() || liveKeysChanged;
     if (status != muse::audio::PlaybackStatus::Running) {
         m_isWaitingForCountIn = false;
         m_countInStartPosition.reset();
-        if (replacePlaybackKeys({}) && m_isPlaybackTrackingEnabled) m_keyStatesChanged.notify();
+        if ((replacePlaybackKeys({}) || selectionChanged) && m_isPlaybackTrackingEnabled) {
+            m_keyStatesChanged.notify();
+        }
         return;
     }
-    auto configuration = notationConfiguration();
+    auto const configuration = notationConfiguration();
     m_isWaitingForCountIn = configuration && configuration->isCountInEnabled();
-    auto globalContext = context();
-    auto playbackState = globalContext ? globalContext->playbackState() : nullptr;
-    if (m_isWaitingForCountIn && playbackState) m_countInStartPosition = playbackState->playbackPosition();
-    if (replacePlaybackKeys({}) && m_isPlaybackTrackingEnabled) m_keyStatesChanged.notify();
-    if (!m_isWaitingForCountIn && m_isPlaybackTrackingEnabled && playbackState) updatePlaybackKeys(playbackState->playbackPosition(), true);
+    auto const globalContext = context();
+    auto const playbackState = globalContext ? globalContext->playbackState() : nullptr;
+    if (m_isWaitingForCountIn && playbackState) {
+        m_countInStartPosition = playbackState->playbackPosition();
+    }
+    if ((replacePlaybackKeys({}) || selectionChanged) && m_isPlaybackTrackingEnabled) {
+        m_keyStatesChanged.notify();
+    }
+    if (!m_isWaitingForCountIn && m_isPlaybackTrackingEnabled && playbackState) {
+        updatePlaybackKeys(playbackState->playbackPosition(), true);
+    }
 }
 
 void PianoKeyboardController::onPlaybackPositionChanged(muse::audio::secs_t position)
 {
-    if (m_playbackStatus != muse::audio::PlaybackStatus::Running) return;
+    if (m_playbackStatus != muse::audio::PlaybackStatus::Running) {
+        return;
+    }
     if (m_isWaitingForCountIn) {
-        if (m_countInStartPosition == position) return;
+        if (m_countInStartPosition == position) {
+            return;
+        }
         m_isWaitingForCountIn = false;
         m_countInStartPosition.reset();
         m_lastPlaybackPosition.reset();
@@ -265,35 +358,81 @@ void PianoKeyboardController::onPlaybackPositionChanged(muse::audio::secs_t posi
 
 void PianoKeyboardController::refreshPlaybackKeys()
 {
-    m_audibleInstrumentTrackIds.reset();
-    if (!m_isPlaybackTrackingEnabled || m_playbackStatus != muse::audio::PlaybackStatus::Running || m_isWaitingForCountIn) return;
-    auto globalContext = context();
-    auto playbackState = globalContext ? globalContext->playbackState() : nullptr;
-    if (playbackState) updatePlaybackKeys(playbackState->playbackPosition(), true);
+    m_playbackTrackLayers.reset();
+    if (!m_isPlaybackTrackingEnabled || m_playbackStatus != muse::audio::PlaybackStatus::Running || m_isWaitingForCountIn) {
+        return;
+    }
+    auto const globalContext = context();
+    auto const playbackState = globalContext ? globalContext->playbackState() : nullptr;
+    if (playbackState) {
+        updatePlaybackKeys(playbackState->playbackPosition(), true);
+    }
 }
 
 void PianoKeyboardController::updatePlaybackKeys(muse::audio::secs_t position, bool force)
 {
     if (!m_isPlaybackTrackingEnabled || m_playbackStatus != muse::audio::PlaybackStatus::Running || m_isWaitingForCountIn
-        || (!force && m_lastPlaybackPosition == position)) return;
-    m_lastPlaybackPosition = position;
-    auto globalContext = context();
-    auto masterNotation = globalContext ? globalContext->currentMasterNotation() : nullptr;
-    auto notationPlayback = masterNotation ? masterNotation->playback() : nullptr;
-    auto controller = playbackController();
-    std::unordered_set<piano_key_t> playbackKeys;
-    if (notationPlayback && controller) {
-        if (!m_audibleInstrumentTrackIds) m_audibleInstrumentTrackIds = controller->audibleInstrumentTrackIds();
-        const auto pitches = notationPlayback->activePlaybackPitches(position, *m_audibleInstrumentTrackIds);
-        playbackKeys.insert(pitches.cbegin(), pitches.cend());
+        || (!force && m_lastPlaybackPosition == position)) {
+        return;
     }
-    if (replacePlaybackKeys(std::move(playbackKeys))) m_keyStatesChanged.notify();
+    m_lastPlaybackPosition = position;
+    auto const globalContext = context();
+    auto const masterNotation = globalContext ? globalContext->currentMasterNotation() : nullptr;
+    auto const notationPlayback = masterNotation ? masterNotation->playback() : nullptr;
+    auto const controller = playbackController();
+    if (notationPlayback && controller) {
+        if (!m_playbackTrackLayers) {
+            m_playbackTrackLayers = notationPlayback->playbackTrackLayers(controller->audibleInstrumentTrackIds());
+        }
+        updatePlaybackLayers(notationPlayback, *m_playbackTrackLayers, position);
+    } else if (replacePlaybackKeys({})) {
+        m_keyStatesChanged.notify();
+    }
 }
 
-bool PianoKeyboardController::replacePlaybackKeys(std::unordered_set<piano_key_t> keys)
+void PianoKeyboardController::setExportPlaybackPosition(const INotationPlaybackPtr& playback,
+                                                        const engraving::InstrumentTrackIdSet& tracks,
+                                                        std::optional<muse::audio::secs_t> position)
 {
-    if (m_playbackKeys == keys) return false;
-    m_playbackKeys = std::move(keys);
+    m_playbackStatus = muse::audio::PlaybackStatus::Running;
+    m_pressedKey.reset();
+    m_liveKeys = {};
+    m_keys.clear();
+    m_otherNotesInChord.clear();
+    m_selectionLayers.clear();
+    if (position) {
+        updatePlaybackLayers(playback, playback->playbackTrackLayers(tracks), *position);
+    } else if (replacePlaybackKeys({})) {
+        m_keyStatesChanged.notify();
+    }
+}
+
+void PianoKeyboardController::updatePlaybackLayers(const INotationPlaybackPtr& notationPlayback,
+                                                   const std::vector<engraving::InstrumentTrackIdSet>& layers,
+                                                   muse::audio::secs_t position)
+{
+    PianoKeyLayers playbackKeys {};
+    for (size_t layer = 0; layer < layers.size(); ++layer) {
+        const auto& tracks = layers.at(layer);
+        if (tracks.empty()) {
+            continue;
+        }
+        const auto pitches = notationPlayback->activePlaybackPitches(position, tracks);
+        const size_t playbackLayer = layer + 1 == layers.size()
+                                     ? chordPlaybackLayer(layer) : staffPlaybackLayer(layer);
+        applyPianoKeyLayer(playbackKeys, pitches, playbackLayer);
+    }
+    if (replacePlaybackKeys(playbackKeys)) {
+        m_keyStatesChanged.notify();
+    }
+}
+
+auto PianoKeyboardController::replacePlaybackKeys(const PianoKeyLayers& keys) -> bool
+{
+    if (m_playbackKeys == keys) {
+        return false;
+    }
+    m_playbackKeys = keys;
     return true;
 }
 
@@ -330,6 +469,6 @@ void PianoKeyboardController::sendNoteOff(piano_key_t key)
 
 INotationPtr PianoKeyboardController::currentNotation() const
 {
-    auto globalContext = context();
+    auto const globalContext = context();
     return globalContext ? globalContext->currentNotation() : nullptr;
 }

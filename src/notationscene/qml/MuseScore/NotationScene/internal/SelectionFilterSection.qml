@@ -28,17 +28,23 @@ import Muse.UiComponents
 Column {
     id: root
 
+    readonly property real naturalWidth: {
+        let result = title.implicitWidth;
+        for (const child of children) {
+            result = Math.max(result, child.implicitWidth);
+        }
+        return result;
+    }
     property alias navigation: navPanel
     property alias sectionTitle: title.text
-
     width: parent.width
+
     spacing: 8
 
     NavigationPanel {
         id: navPanel
         name: "SelectionFilterSection"
     }
-
     StyledTextLabel {
         id: title
         font: ui.theme.bodyBoldFont

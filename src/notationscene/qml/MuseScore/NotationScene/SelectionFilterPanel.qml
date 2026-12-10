@@ -35,25 +35,22 @@ import "internal"
 Item {
     id: root
 
-    property NavigationSection navigationSection: null
-    property int navigationOrderStart: 0
-
     readonly property bool isAllSelected: notesInChordModel.isAllSelected && elementsModel.isAllSelected
     readonly property bool isNoneSelected: notesInChordModel.isNoneSelected && elementsModel.isNoneSelected
+    property int navigationOrderStart: 0
+    property NavigationSection navigationSection: null
+
+    implicitHeight: flickable.contentHeight + clearAllSelectAllRow.height + 12
+    implicitWidth: Math.max(voicesSection.naturalWidth, notesInChordSection.visible ? notesInChordSection.naturalWidth : 0,
+                            notationElementsSection.naturalWidth, clearAllbutton.implicitWidth
+                            + selectAllButton.implicitWidth + clearAllSelectAllRow.spacing) + 24
 
     StyledFlickable {
         id: flickable
 
-        anchors {
-            top: root.top
-            left: root.left
-            bottom: clearAllSelectAllRow.top
-        }
-
-        width: root.width
-
-        contentWidth: flickable.width
         contentHeight: contentColumn.implicitHeight
+        contentWidth: Math.max(flickable.width, root.implicitWidth)
+        width: root.width
 
         Component.onCompleted: {
             voicesModel.load()
@@ -61,19 +58,25 @@ Item {
             elementsModel.load()
         }
 
+        anchors {
+            bottom: clearAllSelectAllRow.top
+            left: root.left
+            top: root.top
+        }
         Column {
             id: contentColumn
 
             readonly property real buttonHeight: 24
 
-            anchors {
-                fill: parent
-                leftMargin: 12
-                rightMargin: 12
-            }
-
             spacing: 10
 
+            anchors {
+                left: parent.left
+                leftMargin: 12
+                right: parent.right
+                rightMargin: 12
+                top: parent.top
+            }
             SelectionFilterSection {
                 id: voicesSection
 
@@ -84,34 +87,33 @@ Item {
                     order: root.navigationOrderStart + 1
                     direction: NavigationPanel.Horizontal
                 }
-
                 RowLayout {
                     id: voiceButtonsRow
 
-                    width: parent.width
                     spacing: voicesSection.spacing
+                    width: parent.width
 
                     Repeater {
-                        model: VoicesSelectionFilterModel {
-                            id: voicesModel
-                        }
-
                         delegate: FlatButton {
-                            required property var model
+                            id: voiceFilterButton
+
                             required property int index
+                            required property bool isSelected
+                            required property string title
 
                             Layout.fillWidth: true
                             Layout.preferredHeight: contentColumn.buttonHeight
-
-                            text: model.title
-
-                            navigation.panel: voicesSection.navigation
+                            accentButton: voiceFilterButton.isSelected
                             navigation.column: index
+                            navigation.panel: voicesSection.navigation
+                            text: voiceFilterButton.title
 
-                            accentButton: model.isSelected
                             onClicked: {
-                                model.isSelected = !model.isSelected
+                                voiceFilterButton.isSelected = !voiceFilterButton.isSelected;
                             }
+                        }
+                        model: VoicesSelectionFilterModel {
+                            id: voicesModel
                         }
                     }
                 }
@@ -122,55 +124,52 @@ Item {
             SelectionFilterSection {
                 id: notesInChordSection
 
-                visible: notesInChordModel.enabled
                 sectionTitle: qsTrc("notation", "Chords")
+                visible: notesInChordModel.enabled
 
                 navigation {
                     section: root.navigationSection
                     order: root.navigationOrderStart + 2
                     direction: NavigationPanel.Vertical
                 }
-
                 ColumnLayout {
                     id: notesInChordButtonsColumn
 
-                    width: parent.width
                     spacing: 6
+                    width: parent.width
 
                     Repeater {
-                        model: NotesInChordSelectionFilterModel {
-                            id: notesInChordModel
-                        }
-
                         delegate: FlatButton {
-                            required property var model
+                            id: chordFilterButton
+
                             required property int index
+                            required property bool isAllowed
+                            required property bool isSelected
+                            required property string title
 
                             Layout.fillWidth: true
                             Layout.preferredHeight: contentColumn.buttonHeight
-
-                            visible: model.isAllowed
-                            text: model.title
-
+                            accentButton: chordFilterButton.isSelected
                             navigation.panel: notesInChordSection.navigation
                             navigation.row: index
+                            text: chordFilterButton.title
+                            visible: chordFilterButton.isAllowed
 
-                            accentButton: model.isSelected
                             onClicked: {
-                                model.isSelected = !model.isSelected
+                                chordFilterButton.isSelected = !chordFilterButton.isSelected;
                             }
                         }
+                        model: NotesInChordSelectionFilterModel {
+                            id: notesInChordModel
+                        }
                     }
-
                     ToggleButton {
                         Layout.fillWidth: true
-
-                        text: qsTrc("notation", "Include single notes")
                         checked: notesInChordModel.includeSingleNotes
-
                         navigation.name: "SingleNotesToggle"
                         navigation.panel: notesInChordSection.navigation
                         navigation.row: 100
+                        text: qsTranslate("notation", "Include single notes")
 
                         onToggled: {
                             notesInChordModel.includeSingleNotes = !notesInChordModel.includeSingleNotes
@@ -191,76 +190,71 @@ Item {
                     order: root.navigationOrderStart + 3
                     direction: NavigationPanel.Vertical
                 }
-
-                StyledListView {
-                    width: parent.width
-                    height: contentHeight
+                Column {
+                    id: elementsColumn
 
                     spacing: notationElementsSection.spacing
-                    clip: false
+                    width: parent.width
 
-                    model: ElementsSelectionFilterModel {
-                        id: elementsModel
-                    }
+                    Repeater {
+                        delegateModelAccess: DelegateModel.ReadWrite
 
-                    interactive: false
+                        delegate: CheckBox {
+                            id: elementFilterCheckBox
 
-                    delegate: CheckBox {
-                        required property var model
-                        required property int index
+                            required property int index
+                            required isIndeterminate
+                            required property bool isSelected
+                            required property string title
 
-                        width: ListView.view.width
+                            checked: elementFilterCheckBox.isSelected
+                            navigation.panel: notationElementsSection.navigation
+                            navigation.row: index
+                            text: elementFilterCheckBox.title
+                            width: elementsColumn.width
 
-                        text: model.title
-
-                        navigation.panel: notationElementsSection.navigation
-                        navigation.row: index
-
-                        checked: model.isSelected
-                        isIndeterminate: model.isIndeterminate
-                        onClicked: {
-                            model.isSelected = !checked
+                            onClicked: {
+                                elementFilterCheckBox.isSelected = !elementFilterCheckBox.checked;
+                            }
+                        }
+                        model: ElementsSelectionFilterModel {
+                            id: elementsModel
                         }
                     }
                 }
             }
         }
     }
-
     Row {
         id: clearAllSelectAllRow
 
-        property NavigationPanel navigation: NavigationPanel {
-            name: "ClearAllSelectAllRow"
-            section: root.navigationSection
-            order: root.navigationOrderStart + 4
-            direction: NavigationPanel.Horizontal
-        }
-
         readonly property real buttonHeight: 30
         readonly property real buttonWidth: (clearAllSelectAllRow.width / 2) - (clearAllSelectAllRow.spacing / 2)
-
-        topPadding: 12
+        property NavigationPanel navigation: NavigationPanel {
+            direction: NavigationPanel.Horizontal
+            name: "ClearAllSelectAllRow"
+            order: root.navigationOrderStart + 4
+            section: root.navigationSection
+        }
 
         spacing: 8
+        topPadding: 12
+
         anchors {
             margins: 12
             bottom: root.bottom
             left: root.left
             right: root.right
         }
-
         FlatButton {
             id: clearAllbutton
 
-            navigation.panel: clearAllSelectAllRow.navigation
-            navigation.column: 0
-
-            height: clearAllSelectAllRow.buttonHeight
-            width: clearAllSelectAllRow.buttonWidth
-
-            text: qsTrc("notation", "Clear all")
             enabled: !root.isNoneSelected
+            height: clearAllSelectAllRow.buttonHeight
+            navigation.column: 0
+            navigation.panel: clearAllSelectAllRow.navigation
+            text: qsTrc("notation", "Clear all")
+            width: clearAllSelectAllRow.buttonWidth
 
             onClicked: {
                 //! NOTE: By design voicesModel is exempt from clear/select all
@@ -268,18 +262,15 @@ Item {
                 elementsModel.clearAll()
             }
         }
-
         FlatButton {
             id: selectAllButton
 
-            navigation.panel: clearAllSelectAllRow.navigation
-            navigation.column: 1
-
-            height: clearAllSelectAllRow.buttonHeight
-            width: clearAllSelectAllRow.buttonWidth
-
-            text: qsTrc("notation", "Select all")
             enabled: !root.isAllSelected
+            height: clearAllSelectAllRow.buttonHeight
+            navigation.column: 1
+            navigation.panel: clearAllSelectAllRow.navigation
+            text: qsTrc("notation", "Select all")
+            width: clearAllSelectAllRow.buttonWidth
 
             onClicked: {
                 //! NOTE: By design voicesModel is exempt from clear/select all

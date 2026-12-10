@@ -22,11 +22,17 @@
 
 #pragma once
 
+#include <QRectF>
+#include <QMetaObject>
+#include "async/asyncable.h"
+#include "notation/inotation.h"
+#include <QList>
 #include <QObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQuickPaintedItem>
 #include <qqmlintegration.h>
+#include <optional>
 
 #include "draw/types/geometry.h"
 #include "modularity/ioc.h"
@@ -35,6 +41,21 @@
 #include "ui/iuiconfiguration.h"
 #include "engraving/iengravingconfiguration.h"
 #include "abstractnotationpaintview.h"
+
+class QScreen;
+
+class QQuickWindow;
+
+class QPainter;
+namespace mu::engraving {
+class IEngravingConfiguration;
+}
+namespace mu::notation {
+class INotationConfiguration;
+}
+namespace muse::ui {
+class IUiConfiguration;
+}
 
 namespace mu::notation {
 class NotationNavigatorCursorView : public QQuickPaintedItem, public muse::Contextable
@@ -59,6 +80,7 @@ class NotationNavigator : public AbstractNotationPaintView
     Q_OBJECT
 
     Q_PROPERTY(int orientation READ orientation NOTIFY orientationChanged)
+    Q_PROPERTY(bool fitFullContent READ fitFullContent WRITE setFitFullContent FINAL)
 
     QML_ELEMENT;
 
@@ -73,17 +95,26 @@ public:
     Q_INVOKABLE void load();
     Q_INVOKABLE void setCursorRect(const QRectF& rect);
 
+    auto fitFullContent() const -> bool;
+    void setFitFullContent(bool enabled);
+
     int orientation() const;
 
 signals:
     void moveNotationRequested(qreal dx, qreal dy);
     void orientationChanged();
 
+protected:
+    void onUnloadNotation(INotationPtr notation) override;
+    void updatePolish() override;
+
 private:
     void onLoadNotation(INotationPtr notation) override;
 
     void initOrientation();
     void initVisible();
+    void observeWindow(QQuickWindow* viewWindow);
+    void observeScreen(QScreen* screen);
 
     ViewMode notationViewMode() const;
 
@@ -104,7 +135,12 @@ private:
 
     const PageList& pages() const;
 
+    std::optional<muse::async::Asyncable> m_contentReceiver;
+    void observeNotationContent(const INotationPtr& notation);
+    QList<QMetaObject::Connection> m_windowConnections;
+    QMetaObject::Connection m_screenConnection;
     muse::RectF m_cursorRect;
+    QRectF m_viewportRect;
     NotationNavigatorCursorView* m_cursorRectView = nullptr;
     muse::PointF m_startMove;
 };
