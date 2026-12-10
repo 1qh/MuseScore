@@ -1,24 +1,24 @@
 /*
- * SPDX-License-Identifier: GPL-3.0-only
- * MuseScore-Studio-CLA-applies
- *
- * MuseScore Studio
- * Music Composition & Notation
- *
- * Copyright (C) 2022 MuseScore Limited and others
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 3 as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+* SPDX-License-Identifier: GPL-3.0-only
+* MuseScore-Studio-CLA-applies
+*
+* MuseScore Studio
+* Music Composition & Notation
+*
+* Copyright (C) 2022 MuseScore Limited and others
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License version 3 as
+* published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
 import QtQuick
 
 import Muse.Ui
@@ -28,44 +28,45 @@ import MuseScore.NotationScene
 Item {
     id: root
 
+    property alias contentNavigationPanelOrderStart: navPanel.order
     property alias contextMenuModel: contextMenuModel
 
+    //! The height that shows the whole keyboard at the panel's width
+    readonly property alias fittedHeight: keyboardView.fittedHeight
     property alias navigationSection: navPanel.section
-    property alias contentNavigationPanelOrderStart: navPanel.order
+
+    Component.onCompleted: {
+        keyboardView.init();
+        contextMenuModel.load();
+    }
 
     NavigationPanel {
         id: navPanel
-        name: "PianoKeyboardSection"
+
         direction: NavigationPanel.Vertical
         enabled: root.enabled && root.visible
+        name: "PianoKeyboardSection"
     }
-
     PianoKeyboardPanelContextMenuModel {
         id: contextMenuModel
 
         keyWidthScaling: keyboardView.keyWidthScaling
 
-        onSetKeyWidthScalingRequested: function(scaling) {
-            keyboardView.keyWidthScaling = scaling
+        onSetKeyWidthScalingRequested: function (scaling) {
+            keyboardView.keyWidthScaling = scaling;
         }
     }
-
-    Component.onCompleted: {
-        keyboardView.init()
-        contextMenuModel.load()
-    }
-
     PinchArea {
         anchors.fill: parent
 
-        onPinchUpdated: function(pinch) {
-            keyboardView.scale(pinch.scale / pinch.previousScale, pinch.center.x)
+        onPinchUpdated: function (pinch) {
+            keyboardView.scale(pinch.scale / pinch.previousScale, pinch.center.x);
         }
 
         PianoKeyboardView {
             id: keyboardView
-            anchors.fill: parent
 
+            anchors.fill: parent
             numberOfKeys: contextMenuModel.numberOfKeys
 
             //! NOTE: bidirectional binding; C++ code should guard against loops
@@ -74,25 +75,21 @@ Item {
             StyledScrollBar {
                 id: scrollBar
 
-                orientation: Qt.Horizontal
-
+                anchors.bottom: parent.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
-
-                color: "black"
                 border.color: "white"
                 border.width: 1
-
+                color: "black"
+                orientation: Qt.Horizontal
                 position: keyboardView.scrollBarPosition
                 size: keyboardView.scrollBarSize
 
                 onPositionChanged: {
-                    activate()
+                    activate();
                 }
-
                 onSizeChanged: {
-                    activate()
+                    activate();
                 }
             }
         }

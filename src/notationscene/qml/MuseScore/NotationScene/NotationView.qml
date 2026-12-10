@@ -1,24 +1,24 @@
 /*
- * SPDX-License-Identifier: GPL-3.0-only
- * MuseScore-Studio-CLA-applies
- *
- * MuseScore Studio
- * Music Composition & Notation
- *
- * Copyright (C) 2021 MuseScore Limited and others
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 3 as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+* SPDX-License-Identifier: GPL-3.0-only
+* MuseScore-Studio-CLA-applies
+*
+* MuseScore Studio
+* Music Composition & Notation
+*
+* Copyright (C) 2021 MuseScore Limited and others
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License version 3 as
+* published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
 
 pragma ComponentBehavior: Bound
 
@@ -29,7 +29,6 @@ import QtQuick.Controls
 import Muse.Ui
 import Muse.UiComponents
 import MuseScore.NotationScene
-import MuseScore.Braille
 import MuseScore.Playback
 
 import "internal"
@@ -37,171 +36,185 @@ import "internal"
 FocusScope {
     id: root
 
+    property alias defaultNavigationControl: fakeNavCtrl
+    property bool isBraillePanelVisible: false
+    property alias isMainView: notationView.isMainView
+    property alias isNavigatorVisible: notationNavigator.visible
     property alias name: notationView.objectName
+    readonly property alias navigationOrderEnd: searchPopup.navigationOrderEnd
+    readonly property alias navigationSection: navSec
+    property alias paintView: notationView
     property alias publishMode: notationView.publishMode
     property alias readOnly: notationView.readOnly
 
-    property alias paintView: notationView
-
-    property alias isNavigatorVisible: notationNavigator.visible
-    property alias isBraillePanelVisible: brailleViewLoader.active
-    property alias isMainView: notationView.isMainView
-
-    property alias defaultNavigationControl: fakeNavCtrl
-
-    readonly property alias navigationSection: navSec
-    readonly property alias navigationOrderEnd: searchPopup.navigationOrderEnd
+    Component.onCompleted: {
+        notationView.load();
+    }
 
     NavigationSection {
         id: navSec
+
+        enabled: root.visible
         name: "NotationView"
         order: 5
-        enabled: root.visible
     }
-
     QtObject {
         id: prv
+
         readonly property int scrollbarMargin: 4
     }
-
     NotationContextMenuModel {
         id: contextMenuModel
     }
-
-    Component.onCompleted: {
-        notationView.load()
-    }
-
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
         NotationSwitchPanel {
             id: tabPanel
+
             Layout.fillWidth: true
-
-            navigationPanel.section: navSec
             navigationPanel.order: 1
+            navigationPanel.section: navSec
+
+            // The score fills the window: open scores are switched from the Window menu
+            visible: false
         }
-
-        SeparatorLine { visible: tabPanel.visible }
-
+        SeparatorLine {
+            visible: tabPanel.visible
+        }
         SplitView {
             id: splitView
 
-            Layout.fillWidth: true
             Layout.fillHeight: true
-
+            Layout.fillWidth: true
             orientation: notationNavigator.orientation === Qt.Horizontal ? Qt.Vertical : Qt.Horizontal
 
-            StyledViewScrollAndZoomArea {
-                SplitView.fillWidth: true
-                SplitView.fillHeight: true
+            handle: Rectangle {
+                id: resizingHandle
 
+                color: ui.theme.strokeColor
+                implicitHeight: 4
+                implicitWidth: 4
+
+                states: [
+                    State {
+                        name: "PRESSED"
+                        when: resizingHandle.SplitHandle.pressed
+
+                        PropertyChanges {
+                            opacity: ui.theme.accentOpacityHit
+                            target: resizingHandle
+                        }
+                    },
+                    State {
+                        name: "HOVERED"
+                        when: resizingHandle.SplitHandle.hovered
+
+                        PropertyChanges {
+                            opacity: ui.theme.accentOpacityHover
+                            target: resizingHandle
+                        }
+                    }
+                ]
+            }
+
+            StyledViewScrollAndZoomArea {
+                SplitView.fillHeight: true
+                SplitView.fillWidth: true
                 horizontalScrollbarSize: notationView.horizontalScrollbarSize
                 startHorizontalScrollPosition: notationView.startHorizontalScrollPosition
-
-                verticalScrollbarSize: notationView.verticalScrollbarSize
                 startVerticalScrollPosition: notationView.startVerticalScrollPosition
+                verticalScrollbarSize: notationView.verticalScrollbarSize
+
+                onPinchToZoom: function (scale, pos) {
+                    notationView.pinchToZoom(scale, pos);
+                }
+                onScrollHorizontal: function (newPos) {
+                    notationView.scrollHorizontal(newPos);
+                }
+                onScrollVertical: function (newPos) {
+                    notationView.scrollVertical(newPos);
+                }
 
                 NotationPaintView {
                     id: notationView
-                    anchors.fill: parent
 
                     property NavigationPanel navigationPanel: NavigationPanel {
-                        name: "ScoreView"
-                        section: navSec
-                        enabled: notationView.enabled && notationView.visible
                         direction: NavigationPanel.Both
+                        enabled: notationView.enabled && notationView.visible
+                        name: "ScoreView"
                         order: tabPanel.navigationPanel.order + 1
+                        section: navSec
+                    }
+
+                    anchors.fill: parent
+
+                    onActiveFocusRequested: {
+                        fakeNavCtrl.requestActive();
+                    }
+                    onHideContextMenuRequested: {
+                        contextMenuLoader.close();
+                    }
+                    onHideElementPopupRequested: {
+                        popUpLoader.updateShow(AbstractElementPopupModel.TYPE_UNDEFINED);
+                    }
+                    onShowContextMenuRequested: function (elementType, viewPos) {
+                        contextMenuModel.loadItems(elementType);
+                        contextMenuLoader.show(viewPos, contextMenuModel.items);
+                    }
+                    onShowElementPopupRequested: function (popupType) {
+                        popUpLoader.updateShow(popupType);
+                    }
+                    onViewportChanged: {
+                        notationNavigator.setCursorRect(viewport);
                     }
 
                     NavigationControl {
                         id: fakeNavCtrl
-                        name: "Score"
-                        enabled: notationView.enabled && notationView.visible
 
-                        panel: notationView.navigationPanel
+                        enabled: notationView.enabled && notationView.visible
+                        name: "Score"
                         order: 1
+                        panel: notationView.navigationPanel
 
                         onActiveChanged: {
                             if (fakeNavCtrl.active) {
-                                notationView.forceFocusIn()
+                                notationView.forceFocusIn();
 
                                 if (notationView.navigationPanel.highlight) {
-                                    notationView.selectOnNavigationActive()
+                                    notationView.selectOnNavigationActive();
                                 }
                             } else {
-                                notationView.focus = false
+                                notationView.focus = false;
                             }
                         }
                     }
-
                     NavigationFocusBorder {
-                        navigationCtrl: fakeNavCtrl
                         drawOutsideParent: false
+                        navigationCtrl: fakeNavCtrl
                     }
-
                     Rectangle {
                         id: playbackCursor
 
                         Component.onCompleted: {
-                            notationView.setPlaybackCursorItem(playbackCursor)
+                            notationView.setPlaybackCursorItem(playbackCursor);
                         }
                     }
-
-                    onActiveFocusRequested: {
-                        fakeNavCtrl.requestActive()
-                    }
-
-                    onShowContextMenuRequested: function (elementType, viewPos) {
-                        contextMenuModel.loadItems(elementType)
-                        contextMenuLoader.show(viewPos, contextMenuModel.items)
-                    }
-
-                    onHideContextMenuRequested: {
-                        contextMenuLoader.close()
-                    }
-
-                    onShowElementPopupRequested: function (popupType) {
-                        popUpLoader.updateShow(popupType);
-                    }
-
-                    onHideElementPopupRequested: {
-                        popUpLoader.updateShow(AbstractElementPopupModel.TYPE_UNDEFINED);
-                    }
-
-                    onViewportChanged: {
-                        notationNavigator.setCursorRect(viewport)
-                    }
-
                     ContextMenuLoader {
                         id: contextMenuLoader
 
-                        onHandleMenuItem: function(itemId) {
-                            contextMenuModel.handleMenuItem(itemId)
-                        }
-
-                        onOpened: notationView.onContextMenuIsOpenChanged(true)
                         onClosed: notationView.onContextMenuIsOpenChanged(false)
+                        onHandleMenuItem: function (itemId) {
+                            contextMenuModel.handleMenuItem(itemId);
+                        }
+                        onOpened: notationView.onContextMenuIsOpenChanged(true)
                     }
-
                     ElementPopupLoader {
                         id: popUpLoader
 
-                        notationViewNavigationSection: navSec
-                        navigationOrderStart: notationView.navigationPanel.order + 1
-
                         property int popupType: AbstractElementPopupModel.TYPE_UNDEFINED
                         property bool updateShowScheduled: false
-
-                        function updateShow(popupType) {
-                            this.popupType = popupType;
-                            if (!updateShowScheduled) {
-                                Qt.callLater(doUpdateShow)
-                                updateShowScheduled = true;
-                            }
-                        }
 
                         function doUpdateShow() {
                             updateShowScheduled = false;
@@ -212,141 +225,71 @@ FocusScope {
                                 close();
                             }
                         }
-
-                        onOpened: function(popupType) {
-                            notationView.onElementPopupIsOpenChanged(popupType)
+                        function updateShow(popupType) {
+                            this.popupType = popupType;
+                            if (!updateShowScheduled) {
+                                Qt.callLater(doUpdateShow);
+                                updateShowScheduled = true;
+                            }
                         }
+
+                        navigationOrderStart: notationView.navigationPanel.order + 1
+                        notationViewNavigationSection: navSec
 
                         onClosed: {
-                            notationView.onElementPopupIsOpenChanged(AbstractElementPopupModel.TYPE_UNDEFINED)
+                            notationView.onElementPopupIsOpenChanged(AbstractElementPopupModel.TYPE_UNDEFINED);
+                        }
+                        onOpened: function (popupType) {
+                            notationView.onElementPopupIsOpenChanged(popupType);
                         }
                     }
-
-                    NotationRegionsBeingProcessedView {
-                        notationViewRect: Qt.rect(notationView.x, notationView.y, notationView.width, notationView.height)
-                        notationViewMatrix: notationView.matrix
-                    }
-                }
-
-                onPinchToZoom: function(scale, pos) {
-                    notationView.pinchToZoom(scale, pos)
-                }
-
-                onScrollHorizontal: function(newPos) {
-                    notationView.scrollHorizontal(newPos)
-                }
-
-                onScrollVertical: function(newPos) {
-                    notationView.scrollVertical(newPos)
                 }
             }
-
             Loader {
                 id: notationNavigator
 
                 readonly property NotationNavigator navigatorItem: item as NotationNavigator
-
                 property var orientation: navigatorItem?.orientation ?? Qt.Horizontal
-
-                visible: false
-
-                SplitView.preferredHeight: 100
-                SplitView.preferredWidth: 100
-                SplitView.minimumWidth: 30
-                SplitView.minimumHeight: 30
-
-                sourceComponent: visible ? navigatorComp : null
 
                 function setCursorRect(viewport) {
                     if (navigatorItem) {
-                        navigatorItem.setCursorRect(viewport)
+                        navigatorItem.setCursorRect(viewport);
                     }
                 }
-            }
 
-            Loader {
-                id: brailleViewLoader
-
-                readonly property int navigationOrder: popUpLoader.navigationOrderEnd + 1
-
-                active: false
-                visible: active
-
-                SplitView.fillWidth: true
-                SplitView.preferredHeight: 50
                 SplitView.minimumHeight: 30
-
-                sourceComponent: BrailleView {
-                    navigationPanel.section: navSec
-                    navigationPanel.order: brailleViewLoader.navigationOrder
-
-                    navigationPanel.onActiveChanged: function (active) {
-                        if (active) {
-                            notationView.navigationPanel.setActive(false);
-                            fakeNavCtrl.setActive(false);
-                        }
-                    }
-                }
+                SplitView.minimumWidth: 30
+                SplitView.preferredHeight: 100
+                SplitView.preferredWidth: 100
+                sourceComponent: visible ? navigatorComp : null
+                visible: false
             }
-
             Component {
                 id: navigatorComp
 
                 NotationNavigator {
-
                     property bool isVertical: orientation === Qt.Vertical
 
                     objectName: root.name + "Navigator"
 
                     Component.onCompleted: {
-                        load()
+                        load();
                     }
-
-                    onMoveNotationRequested: function(dx, dy) {
-                        notationView.moveCanvas(dx, dy)
+                    onMoveNotationRequested: function (dx, dy) {
+                        notationView.moveCanvas(dx, dy);
                     }
                 }
             }
-
-            handle: Rectangle {
-                id: resizingHandle
-
-                implicitWidth: 4
-                implicitHeight: 4
-
-                color: ui.theme.strokeColor
-
-                states: [
-                    State {
-                        name: "PRESSED"
-                        when: resizingHandle.SplitHandle.pressed
-                        PropertyChanges {
-                            target: resizingHandle
-                            opacity: ui.theme.accentOpacityHit
-                        }
-                    },
-                    State {
-                        name: "HOVERED"
-                        when: resizingHandle.SplitHandle.hovered
-                        PropertyChanges {
-                            target: resizingHandle
-                            opacity: ui.theme.accentOpacityHover
-                        }
-                    }
-                ]
-            }
         }
-
         SearchPopup {
             id: searchPopup
 
             Layout.fillWidth: true
-
+            navigationOrderStart: popUpLoader.navigationOrderEnd + 1
             navigationPanel.section: navSec
-            navigationOrderStart: brailleViewLoader.navigationOrder + 1
 
             onClosed: {
-                fakeNavCtrl.requestActive()
+                fakeNavCtrl.requestActive();
             }
         }
     }

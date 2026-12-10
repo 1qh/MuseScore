@@ -1,24 +1,24 @@
 /*
- * SPDX-License-Identifier: GPL-3.0-only
- * MuseScore-Studio-CLA-applies
- *
- * MuseScore Studio
- * Music Composition & Notation
- *
- * Copyright (C) 2024 MuseScore Limited and others
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 3 as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+* SPDX-License-Identifier: GPL-3.0-only
+* MuseScore-Studio-CLA-applies
+*
+* MuseScore Studio
+* Music Composition & Notation
+*
+* Copyright (C) 2024 MuseScore Limited and others
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License version 3 as
+* published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
 
 pragma ComponentBehavior: Bound
 
@@ -32,104 +32,98 @@ import MuseScore.NotationScene
 Item {
     id: root
 
-    property NavigationSection navigationSection: null
     property int contentNavigationPanelOrderStart: 1
-
-    signal resizeRequested(var newWidth, var newHeight)
-
-    anchors.fill: parent
-
+    property NavigationSection navigationSection: null
     property Component toolbarComponent: PercussionPanelToolBar {
-        navigationSection: root.navigationSection
-        navigationOrderStart: root.contentNavigationPanelOrderStart
-
         model: percModel
-
+        navigationOrderStart: root.contentNavigationPanelOrderStart
+        navigationSection: root.navigationSection
         panelWidth: root.width
     }
 
+    signal resizeRequested(var newWidth, var newHeight)
+
     function resizePanelToContentHeight() {
-        var newHeight = (Math.min(padGrid.numRows, 2) * padGrid.cellHeight) + (soundTitleLabel.height * 2)
-        root.resizeRequested(root.width, newHeight)
+        var newHeight = (Math.min(padGrid.numRows, 2) * padGrid.cellHeight) + (soundTitleLabel.height * 2);
+        root.resizeRequested(root.width, newHeight);
     }
 
+    anchors.fill: parent
+    implicitHeight: soundTitleLabel.height + Math.max(rowLayout.height, panelDisabledLabel.visible
+                                                      ? panelDisabledLabel.implicitHeight : 0)
+    implicitWidth: Math.max(rowLayout.implicitWidth, soundTitleLabel.implicitWidth + soundTitleIcon.implicitWidth
+                            + soundTitleIcon.anchors.rightMargin + soundTitleLabel.anchors.rightMargin,
+                            panelDisabledLabel.visible ? panelDisabledLabel.implicitWidth : 0)
+
     Component.onCompleted: {
-        padGrid.model.init()
-        root.resizePanelToContentHeight()
+        padGrid.model.init();
+        root.resizePanelToContentHeight();
     }
 
     PercussionPanelModel {
         id: percModel
 
         Component.onCompleted: {
-            percModel.init()
+            percModel.init();
         }
-
         onCurrentPanelModeChanged: {
             // Cancel any active keyboard swaps when the panel mode changes
             if (padGrid.isKeyboardSwapActive) {
-                padGrid.swapOriginPad = null
-                padGrid.isKeyboardSwapActive = false
-                padGrid.model.endPadSwap(-1)
+                padGrid.swapOriginPad = null;
+                padGrid.isKeyboardSwapActive = false;
+                padGrid.model.endPadSwap(-1);
             }
         }
     }
-
     StyledIconLabel {
         id: soundTitleIcon
 
-        anchors.verticalCenter: soundTitleLabel.verticalCenter
         anchors.right: soundTitleLabel.left
-
         anchors.rightMargin: 6
-
-        visible: percModel.enabled && !percModel.soundTitle.isEmpty
-
+        anchors.verticalCenter: soundTitleLabel.verticalCenter
         color: ui.theme.fontPrimaryColor
-
         iconCode: IconCode.AUDIO
+        visible: percModel.enabled && !percModel.soundTitle.isEmpty
     }
-
     StyledTextLabel {
         id: soundTitleLabel
 
-        anchors {
-            top: root.top
-            right: root.right
-
-            bottomMargin: 8
-            rightMargin: 16
-        }
-
+        text: percModel.soundTitle
         visible: percModel.enabled && !percModel.soundTitle.isEmpty
 
-        text: percModel.soundTitle
+        anchors {
+            bottomMargin: 8
+            right: root.right
+            rightMargin: 16
+            top: root.top
+        }
     }
-
     StyledFlickable {
         id: flickable
 
-        anchors.top: soundTitleLabel.bottom
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-
-        width: Math.min(rowLayout.width, parent.width)
-
-        contentWidth: rowLayout.width
-        contentHeight: rowLayout.height + rowLayout.anchors.topMargin
+        function goToBottom() {
+            var endY = flickable.contentHeight * (1.0 - flickable.visibleArea.heightRatio);
+            flickable.contentY = endY;
+        }
 
         StyledScrollBar.vertical: verticalScrollBar
-
-        function goToBottom() {
-            var endY = flickable.contentHeight * (1.0 - flickable.visibleArea.heightRatio)
-            flickable.contentY = endY
-        }
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: soundTitleLabel.bottom
+        contentHeight: rowLayout.height + rowLayout.anchors.topMargin
+        contentWidth: rowLayout.width
+        width: Math.min(rowLayout.width, parent.width)
 
         RowLayout {
             id: rowLayout
 
             // side columns being the "delete row" buttons on the left, and the "add row" button on the right
             readonly property int sideColumnsWidth: addRowButton.width
+
+            anchors.top: parent.top
+            anchors.topMargin: Math.max((flickable.height - height) / 2, 0)
+            height: padGrid.cellHeight * padGrid.numRows
+            spacing: padGrid.spacing / 2
 
             QtObject {
                 id: navigationPrv
@@ -139,52 +133,42 @@ Item {
                 property var currentPadNavigationIndex: [0, 0]
 
                 function onPadNavigationEvent(event) {
-                    var navigationRow = navigationPrv.currentPadNavigationIndex[0]
-                    var navigationColumn = navigationPrv.currentPadNavigationIndex[1]
+                    var navigationRow = navigationPrv.currentPadNavigationIndex[0];
+                    var navigationColumn = navigationPrv.currentPadNavigationIndex[1];
 
                     if (navigationRow >= padGrid.numRows || navigationColumn >= padGrid.numColumns) {
-                        navigationPrv.currentPadNavigationIndex = [0, 0]
+                        navigationPrv.currentPadNavigationIndex = [0, 0];
                     }
 
                     if (event.type === NavigationEvent.AboutActive) {
-                        event.setData("controlIndex", navigationPrv.currentPadNavigationIndex)
+                        event.setData("controlIndex", navigationPrv.currentPadNavigationIndex);
                     }
                 }
             }
-
-            height: padGrid.cellHeight * padGrid.numRows
-            anchors.top: parent.top
-            anchors.topMargin: Math.max((flickable.height - height) / 2, 0)
-            spacing: padGrid.spacing / 2
-
             NavigationPanel {
                 id: deleteButtonsPanel
 
-                name: "PercussionPanelDeleteRowButtons"
-                section: root.navigationSection
-                order: padFootersNavPanel.order + 1
-
                 enabled: deleteButtonsColumn.visible
+                name: "PercussionPanelDeleteRowButtons"
+                order: padFootersNavPanel.order + 1
+                section: root.navigationSection
 
-                onNavigationEvent: function(event) {
+                onNavigationEvent: function (event) {
                     // Use the last known "pad navigation row" and tab to the associated delete button if it exists
-                    var padNavigationRow = navigationPrv.currentPadNavigationIndex[0]
+                    var padNavigationRow = navigationPrv.currentPadNavigationIndex[0];
                     if (padGrid.numRows > 1) {
-                        event.setData("controlIndex", [padNavigationRow, 0])
+                        event.setData("controlIndex", [padNavigationRow, 0]);
                     }
                 }
             }
-
             Column {
                 id: deleteButtonsColumn
 
                 Layout.alignment: Qt.AlignTop
                 Layout.fillHeight: true
-
-                width: rowLayout.sideColumnsWidth
-
-                visible: percModel.currentPanelMode === PanelMode.EDIT_LAYOUT
                 enabled: !padGrid.isKeyboardSwapActive
+                visible: percModel.currentPanelMode === PanelMode.EDIT_LAYOUT
+                width: rowLayout.sideColumnsWidth
 
                 Repeater {
                     id: deleteRepeater
@@ -196,257 +180,238 @@ Item {
 
                         required property int index
 
-                        width: parent.width
                         height: padGrid.cellHeight
+                        width: parent.width
 
                         FlatButton {
                             id: deleteButton
 
-                            anchors.verticalCenter: parent.verticalCenter
                             anchors.right: parent.right
-
+                            anchors.verticalCenter: parent.verticalCenter
+                            backgroundRadius: deleteButton.width / 2
+                            icon: IconCode.DELETE_TANK
                             visible: padGrid.numRows > 1
 
-                            icon: IconCode.DELETE_TANK
-                            backgroundRadius: deleteButton.width / 2
-
-                            navigation {
-                                panel: deleteButtonsPanel
-                                row: deleteButtonArea.index
-                                column: 0
+                            onClicked: {
+                                padGrid.model.deleteRow(deleteButtonArea.index);
                             }
 
-                            onClicked: {
-                                padGrid.model.deleteRow(deleteButtonArea.index)
+                            navigation {
+                                column: 0
+                                panel: deleteButtonsPanel
+                                row: deleteButtonArea.index
                             }
                         }
                     }
                 }
             }
-
             GridView {
                 id: padGrid
 
-                readonly property int numRows: Math.floor(model.numPads / numColumns)
-                readonly property int numColumns: model.numColumns
-                readonly property int spacing: 12
-
-                property PercussionPanelPad swapOriginPad: null
                 property bool isKeyboardSwapActive: false
+                readonly property int numColumns: model.numColumns
+                readonly property int numRows: Math.floor(model.numPads / numColumns)
+                readonly property int spacing: 12
+                property PercussionPanelPad swapOriginPad: null
 
-                width: cellWidth * numColumns
                 Layout.fillHeight: true
                 Layout.preferredWidth: width
-
-                interactive: false
-
-                cellWidth: 100 + padGrid.spacing
                 cellHeight: 100 + padGrid.spacing
-
+                cellWidth: 100 + padGrid.spacing
+                interactive: false
                 model: percModel.padListModel
-
-                NavigationPanel {
-                    id: padsNavPanel
-
-                    name: "PercussionPanelPads"
-                    section: root.navigationSection
-                    order: root.contentNavigationPanelOrderStart + 2 // +2 for toolbar
-
-                    onNavigationEvent: function(event) {
-                        navigationPrv.onPadNavigationEvent(event)
-                    }
-                }
-
-                NavigationPanel {
-                    id: padFootersNavPanel
-
-                    name: "PercussionPanelFooters"
-                    section: root.navigationSection
-                    order: padsNavPanel.order + 1
-
-                    enabled: percModel.currentPanelMode !== PanelMode.EDIT_LAYOUT
-
-                    onNavigationEvent: function(event) {
-                        navigationPrv.onPadNavigationEvent(event)
-                    }
-                }
+                width: cellWidth * numColumns
 
                 delegate: Item {
                     id: padArea
 
-                    required property PercussionPanelPadModel padModel
                     required property int index
+                    required property PercussionPanelPadModel padModel
 
-                    width: padGrid.cellWidth
                     height: padGrid.cellHeight
-
-                    PercussionPanelPad {
-                        id: pad
-
-                        anchors.centerIn: parent
-
-                        width: parent.width + pad.totalBorderWidth - padGrid.spacing
-                        height: parent.height + pad.totalBorderWidth - padGrid.spacing
-
-                        padModel: padArea.padModel
-                        panelEnabled: percModel.enabled
-                        panelMode: percModel.currentPanelMode
-                        useNotationPreview: percModel.useNotationPreview
-                        notationPreviewNumStaffLines: percModel.notationPreviewNumStaffLines
-                        notationPreviewBackgroundColor: percModel.notationPreviewBackgroundColor
-
-                        // When swapping, only show the outline for the swap origin  and the swap target...
-                        showEditOutline: percModel.currentPanelMode === PanelMode.EDIT_LAYOUT
-                                         && (!Boolean(padGrid.swapOriginPad) || padGrid.swapOriginPad === pad)
-                        showOriginBackground: pad.containsDrag || (pad === padGrid.swapOriginPad && !padGrid.isKeyboardSwapActive)
-
-                        panelHasActiveKeyboardSwap: padGrid.isKeyboardSwapActive
-                        dragParent: root
-
-                        navigationRow: padArea.index / padGrid.numColumns
-                        navigationColumn: padArea.index % padGrid.numColumns
-                        padNavigation.panel: padsNavPanel
-                        footerNavigation.panel: padFootersNavPanel
-
-                        onStartPadSwapRequested: function(isKeyboardSwap) {
-                            padGrid.swapOriginPad = pad
-                            padGrid.isKeyboardSwapActive = isKeyboardSwap
-                            padGrid.model.startPadSwap(padArea.index)
-                            if (isKeyboardSwap) {
-                                pad.padNavigation.requestActive()
-                            }
-                        }
-
-                        onEndPadSwapRequested: {
-                            padGrid.swapOriginPad = null
-                            padGrid.isKeyboardSwapActive = false
-                            padGrid.model.endPadSwap(padArea.index)
-                        }
-
-                        onCancelPadSwapRequested: {
-                            padGrid.swapOriginPad = null
-                            padGrid.isKeyboardSwapActive = false
-                            padGrid.model.endPadSwap(-1)
-                        }
-
-                        onHasActiveControlChanged: {
-                            if (!pad.hasActiveControl) {
-                                return;
-                            }
-                            navigationPrv.currentPadNavigationIndex = [pad.navigationRow, pad.navigationColumn]
-                        }
-
-                        Connections {
-                            target: padGrid.model
-
-                            function onPadFocusRequested(padIndex) {
-                                if (padArea.index !== padIndex) {
-                                    return
-                                }
-
-                                // Focus pad only if keyboard navigation has started
-                                if (root.navigationSection.active) {
-                                    pad.padNavigation.requestActive()
-                                }
-                            }
-
-                            function onNumPadsChanged() {
-                                root.resizePanelToContentHeight()
-                            }
-                        }
-                    }
+                    width: padGrid.cellWidth
 
                     states: [
                         // If this is the swap target - move the swappable area to the swap origin (preview the swap)
                         State {
                             name: "SWAP_TARGET"
-                            when: Boolean(padGrid.swapOriginPad) && (pad.containsDrag || pad.padNavigation.active) && padGrid.swapOriginPad !== pad
+                            when: Boolean(padGrid.swapOriginPad) && (pad.containsDrag || pad.padNavigation.active)
+                                  && padGrid.swapOriginPad !== pad
 
                             ParentChange {
-                                target: pad.swappableArea
                                 parent: padGrid.swapOriginPad
+                                target: pad.swappableArea
                             }
                             AnchorChanges {
-                                target: pad.swappableArea
-                                anchors.verticalCenter: padGrid.swapOriginPad.verticalCenter
                                 anchors.horizontalCenter: padGrid.swapOriginPad.horizontalCenter
+                                anchors.verticalCenter: padGrid.swapOriginPad.verticalCenter
+                                target: pad.swappableArea
                             }
                             PropertyChanges {
-                                target: pad
                                 showEditOutline: true
+                                target: pad
                             }
 
                             // Origin background not needed for the dragged pad when a preview is taking place...
                             PropertyChanges {
-                                target: padGrid.swapOriginPad
                                 showOriginBackground: false
+                                target: padGrid.swapOriginPad
                             }
 
                             // In the case of a keyboard swap, we also need to move the origin pad
                             ParentChange {
-                                target: padGrid.isKeyboardSwapActive && Boolean(padGrid.swapOriginPad) ? padGrid.swapOriginPad.swappableArea : null
                                 parent: pad
+                                target: padGrid.isKeyboardSwapActive && Boolean(padGrid.swapOriginPad)
+                                        ? padGrid.swapOriginPad.swappableArea : null
                             }
                             AnchorChanges {
-                                target: padGrid.isKeyboardSwapActive && Boolean(padGrid.swapOriginPad) ? padGrid.swapOriginPad.swappableArea : null
-                                anchors.verticalCenter: pad.verticalCenter
                                 anchors.horizontalCenter: pad.horizontalCenter
+                                anchors.verticalCenter: pad.verticalCenter
+                                target: padGrid.isKeyboardSwapActive && Boolean(padGrid.swapOriginPad)
+                                        ? padGrid.swapOriginPad.swappableArea : null
                             }
                         }
                     ]
+
+                    PercussionPanelPad {
+                        id: pad
+
+                        anchors.centerIn: parent
+                        dragParent: root
+                        footerNavigation.panel: padFootersNavPanel
+                        height: parent.height + pad.totalBorderWidth - padGrid.spacing
+                        navigationColumn: padArea.index % padGrid.numColumns
+                        navigationRow: padArea.index / padGrid.numColumns
+                        notationPreviewBackgroundColor: percModel.notationPreviewBackgroundColor
+                        notationPreviewNumStaffLines: percModel.notationPreviewNumStaffLines
+                        padModel: padArea.padModel
+                        padNavigation.panel: padsNavPanel
+                        panelEnabled: percModel.enabled
+                        panelHasActiveKeyboardSwap: padGrid.isKeyboardSwapActive
+                        panelMode: percModel.currentPanelMode
+
+                        // When swapping, only show the outline for the swap origin  and the swap target...
+                        showEditOutline: percModel.currentPanelMode === PanelMode.EDIT_LAYOUT && (!Boolean(
+                                                                                                      padGrid.swapOriginPad)
+                                                                                                  || padGrid.swapOriginPad
+                                                                                                  === pad)
+                        showOriginBackground: pad.containsDrag || (pad === padGrid.swapOriginPad &&
+                                                                   !padGrid.isKeyboardSwapActive)
+                        useNotationPreview: percModel.useNotationPreview
+                        width: parent.width + pad.totalBorderWidth - padGrid.spacing
+
+                        onCancelPadSwapRequested: {
+                            padGrid.swapOriginPad = null;
+                            padGrid.isKeyboardSwapActive = false;
+                            padGrid.model.endPadSwap(-1);
+                        }
+                        onEndPadSwapRequested: {
+                            padGrid.swapOriginPad = null;
+                            padGrid.isKeyboardSwapActive = false;
+                            padGrid.model.endPadSwap(padArea.index);
+                        }
+                        onHasActiveControlChanged: {
+                            if (!pad.hasActiveControl) {
+                                return;
+                            }
+                            navigationPrv.currentPadNavigationIndex = [pad.navigationRow, pad.navigationColumn];
+                        }
+                        onStartPadSwapRequested: function (isKeyboardSwap) {
+                            padGrid.swapOriginPad = pad;
+                            padGrid.isKeyboardSwapActive = isKeyboardSwap;
+                            padGrid.model.startPadSwap(padArea.index);
+                            if (isKeyboardSwap) {
+                                pad.padNavigation.requestActive();
+                            }
+                        }
+
+                        Connections {
+                            function onNumPadsChanged() {
+                                root.resizePanelToContentHeight();
+                            }
+                            function onPadFocusRequested(padIndex) {
+                                if (padArea.index !== padIndex) {
+                                    return;
+                                }
+
+                                // Focus pad only if keyboard navigation has started
+                                if (root.navigationSection.active) {
+                                    pad.padNavigation.requestActive();
+                                }
+                            }
+
+                            target: padGrid.model
+                        }
+                    }
+                }
+
+                NavigationPanel {
+                    id: padsNavPanel
+
+                    name: "PercussionPanelPads"
+                    order: root.contentNavigationPanelOrderStart + 2 // +2 for toolbar
+
+                    section: root.navigationSection
+
+                    onNavigationEvent: function (event) {
+                        navigationPrv.onPadNavigationEvent(event);
+                    }
+                }
+                NavigationPanel {
+                    id: padFootersNavPanel
+
+                    enabled: percModel.currentPanelMode !== PanelMode.EDIT_LAYOUT
+                    name: "PercussionPanelFooters"
+                    order: padsNavPanel.order + 1
+                    section: root.navigationSection
+
+                    onNavigationEvent: function (event) {
+                        navigationPrv.onPadNavigationEvent(event);
+                    }
                 }
             }
-
             NavigationPanel {
                 id: addRowButtonPanel
 
-                name: "PercussionPanelAddRowButton"
-                section: root.navigationSection
-                order: deleteButtonsPanel.order + 1
-
                 enabled: addRowButton.visible
+                name: "PercussionPanelAddRowButton"
+                order: deleteButtonsPanel.order + 1
+                section: root.navigationSection
             }
-
             FlatButton {
                 id: addRowButton
 
                 // Display to the right of the last pad
                 Layout.alignment: Qt.AlignBottom
                 Layout.bottomMargin: (padGrid.cellHeight / 2) - (height / 2)
-
-                visible: percModel.currentPanelMode === PanelMode.EDIT_LAYOUT
-                enabled: !padGrid.isKeyboardSwapActive
-
-                icon: IconCode.PLUS
-                text: qsTrc("notation/percussion", "Add row")
-                orientation: Qt.Horizontal
-
-                navigation.panel: addRowButtonPanel
                 drawFocusBorderInsideRect: true
+                enabled: !padGrid.isKeyboardSwapActive
+                icon: IconCode.PLUS
+                navigation.panel: addRowButtonPanel
+                orientation: Qt.Horizontal
+                text: qsTrc("notation/percussion", "Add row")
+                visible: percModel.currentPanelMode === PanelMode.EDIT_LAYOUT
 
                 onClicked: {
-                    padGrid.model.addEmptyRow(/*focusFirstInNewRow*/ true)
-                    flickable.goToBottom()
+                    padGrid.model.addEmptyRow(/*focusFirstInNewRow*/ true);
+                    flickable.goToBottom();
                 }
             }
         }
-
         StyledTextLabel {
             id: panelDisabledLabel
 
-            visible: !percModel.enabled
-
             anchors.centerIn: parent
             anchors.verticalCenterOffset: rowLayout.anchors.topMargin / 2
-
             font: ui.theme.bodyFont
             text: qsTrc("notation/percussion", "Select an unpitched percussion staff to see available sounds")
+            visible: !percModel.enabled
         }
     }
-
     StyledScrollBar {
         id: verticalScrollBar
-        height: root.height
+
         anchors.right: root.right
+        height: root.height
     }
 }
