@@ -81,6 +81,8 @@ echo "ninja version $(ninja --version)"
 function do_build() {
     BUILD_TYPE=$1
 
+    local -a cmake_args
+    read -r -a cmake_args <<< "${MUSESCORE_CMAKE_ARGS-}"
     cmake .. -GNinja \
         -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
         -DCMAKE_OSX_ARCHITECTURES="${CMAKE_OSX_ARCHITECTURES}" \
@@ -104,7 +106,8 @@ function do_build() {
         -DMUSE_MODULE_NETWORK_WEBSOCKET="${MUSESCORE_BUILD_WEBSOCKET}" \
         -DMUSE_MODULE_AUDIO_PIPEWIRE="${MUSESCORE_BUILD_PIPEWIRE_AUDIO_DRIVER}" \
         -DCMAKE_SKIP_RPATH="${MUSESCORE_NO_RPATH}" \
-        -DMUSE_COMPILE_USE_UNITY="${MUSESCORE_COMPILE_USE_UNITY}"
+        -DMUSE_COMPILE_USE_UNITY="${MUSESCORE_COMPILE_USE_UNITY}" \
+        "${cmake_args[@]}"
 
     ninja -j $JOBS
 }
