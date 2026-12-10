@@ -22,7 +22,11 @@
 
 #pragma once
 
+#include <QObject>
 #include <qqmlintegration.h>
+#include "ui/view/qmlapi.h"
+#include "ui/view/qmllauncher.h"
+#include "ui/view/qmltranslation.h"
 
 #include "ui/internal/uiengine.h"
 #include "ui/api/themeapi.h"
@@ -45,12 +49,57 @@
 // The core `ui` module should be sufficiently decoupled from these types,
 // so that they can be moved into `ui_qml` and register themselves directly.
 
+class QJSEngine;
+
+class QQmlEngine;
+
+namespace QQmlPrivate {
+template<class, class> struct QmlResolved;
+}
+
 namespace muse::ui {
+struct QmlApiForeign {
+    Q_GADGET
+    QML_FOREIGN(muse::ui::QmlApi)
+    Q_CLASSINFO("QML.Element", "anonymous")
+public:
+    enum class QmlIsAnonymous : bool {
+        yes = true,
+    };
+    void qt_qmlMarker_anonymous();
+};
+struct QmlLauncherForeign {
+    Q_GADGET
+    QML_FOREIGN(muse::ui::QmlLauncher)
+    Q_CLASSINFO("QML.Element", "anonymous")
+public:
+    enum class QmlIsAnonymous : bool {
+        yes = true,
+    };
+    void qt_qmlMarker_anonymous();
+};
+struct QmlTranslationForeign {
+    Q_GADGET
+    QML_FOREIGN(muse::ui::QmlTranslation)
+    Q_CLASSINFO("QML.Element", "anonymous")
+public:
+    enum class QmlIsAnonymous : bool {
+        yes = true,
+    };
+    void qt_qmlMarker_anonymous();
+};
 struct UiEngineForeign {
     Q_GADGET
     QML_FOREIGN(muse::ui::UiEngine)
     QML_NAMED_ELEMENT(UiEngine)
     QML_UNCREATABLE("Must be created in C++ only")
+    Q_CLASSINFO("QML.Singleton", "true")
+public:
+    enum class QmlIsSingleton : bool {
+        yes = true,
+    };
+    void qt_qmlMarker_singleton();
+    [[nodiscard]] static auto create(QQmlEngine* engine, QJSEngine* scriptEngine) -> UiEngine*;
 };
 
 struct ThemeApiForeign {

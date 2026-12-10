@@ -20,6 +20,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <QUrl>
+#include <QString>
+#include <QNetworkRequest>
 #include "qmlnetworkaccessmanagerfactory.h"
 
 using namespace muse::ui;
@@ -27,6 +30,10 @@ using namespace muse::ui;
 QNetworkReply* QmlNetworkAccessManager::createRequest(Operation operation, const QNetworkRequest& originalRequest, QIODevice* outgoingData)
 {
     QNetworkRequest request(originalRequest);
+    const QString scheme = request.url().scheme();
+    if (scheme != "file" && scheme != "qrc" && scheme != "data") {
+        request.setUrl(QUrl("data:,"));
+    }
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, true);
 
     muse::network::RequestHeaders _headers = networkConfiguration()->defaultHeaders();

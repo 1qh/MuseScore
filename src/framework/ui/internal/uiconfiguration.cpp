@@ -20,6 +20,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "uiconfiguration.h"
+#include "uitypes.h"
+#include "types/val.h"
 #include "global/configreader.h"
 
 #include "async/async.h"
@@ -89,7 +91,7 @@ void UiConfiguration::init()
 {
     m_config = ConfigReader::read(":/configs/ui.cfg");
 
-    settings()->setDefaultValue(UI_CURRENT_THEME_CODE_KEY, Val(LIGHT_THEME_CODE));
+    settings()->setDefaultValue(UI_CURRENT_THEME_CODE_KEY, Val(HIGH_CONTRAST_BLACK_THEME_CODE));
     settings()->setDefaultValue(UI_CUSTOM_COLORS_KEY, Val(readLegacyCustomColors()));
     settings()->setDefaultValue(UI_FOLLOW_SYSTEM_THEME_KEY, Val(false));
     settings()->setDefaultValue(UI_FONT_FAMILY_KEY, Val(defaultFontFamily()));

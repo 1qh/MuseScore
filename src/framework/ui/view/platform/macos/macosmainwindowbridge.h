@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <QObject>
 #include "async/asyncable.h"
 #include "modularity/ioc.h"
 #include "ui/iuiconfiguration.h"
@@ -29,6 +30,7 @@
 #include "ui/view/mainwindowbridge.h"
 
 namespace muse::ui {
+class IUiConfiguration;
 class MacOSMainWindowBridge : public MainWindowBridge, public async::Asyncable
 {
     Q_OBJECT
@@ -39,6 +41,9 @@ public:
     explicit MacOSMainWindowBridge(QObject* parent = nullptr);
 
     bool fileModified() const override;
+
+    //! Size the window to the screen's visible area, as the Window menu's Fill does
+    Q_INVOKABLE void fillScreen();
 
 public slots:
     void setFileModified(bool modified) override;

@@ -38,4 +38,6 @@ set(MODULE_TEST_LINK
     Qt::Quick
     )
 
+list(APPEND MODULE_TEST_DEF MUSE_TEST_REGISTER=1)
+list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/foreignmetadata_tests.cpp)
 include(SetupGTest)
