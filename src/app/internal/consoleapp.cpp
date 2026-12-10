@@ -20,6 +20,25 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "importexport/audioexport/iaudioexportconfiguration.h"
+#include "importexport/guitarpro/iguitarproconfiguration.h"
+#include "importexport/imagesexport/iimagesexportconfiguration.h"
+#include "importexport/midi/imidiconfiguration.h"
+#include "importexport/musicxml/imusicxmlconfiguration.h"
+#include "importexport/videoexport/ivideoexportconfiguration.h"
+#include "notation/inotationconfiguration.h"
+#include "project/iprojectconfiguration.h"
+#include "modularity/imodulesetup.h"
+#include "ui/iuiconfiguration.h"
+#include "types/ret.h"
+#include <QString>
+#include "types/uri.h"
+#include <QJsonValue>
+#include "io/path.h"
+#include "converter/convertertypes.h"
+#include <QByteArray>
+#include <optional>
+#include "cmdoptions.h"
 #include "consoleapp.h"
 
 #include <QApplication>
@@ -406,6 +425,7 @@ void ConsoleApp::applyCommandLineOptions(const CmdOptions& options, IApplication
 #endif
 
 #ifdef MUE_BUILD_IMPEXP_VIDEOEXPORT_MODULE
+    videoExportConfiguration()->setViewMode(options.exportVideo.viewMode);
     videoExportConfiguration()->setResolution(options.exportVideo.resolution);
     videoExportConfiguration()->setFps(options.exportVideo.fps);
     videoExportConfiguration()->setLeadingSec(options.exportVideo.leadingSec);
@@ -461,8 +481,8 @@ int ConsoleApp::processConverter(const CmdOptions::ConverterTask& task)
             }
             const UriQuery extension(request.value("extension").toString().toStdString());
             const Ret done = converter()->batchConvert(request.value("job").toString(), params, soundProfile, extension);
-            const std::string id = request.value("id").toString().toStdString();
-            std::cout << id << (done ? " ok" : " failed " + done.toString()) << std::endl;
+            const std::string requestId = request.value("id").toString().toStdString();
+            std::cout << requestId << (done ? " ok" : " failed " + done.toString()) << '\n' << std::flush;
         }
     } break;
     case ConvertType::File: {
