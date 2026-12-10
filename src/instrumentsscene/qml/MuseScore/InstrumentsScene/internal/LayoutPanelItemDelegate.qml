@@ -1,24 +1,24 @@
 /*
- * SPDX-License-Identifier: GPL-3.0-only
- * MuseScore-Studio-CLA-applies
- *
- * MuseScore Studio
- * Music Composition & Notation
- *
- * Copyright (C) 2021 MuseScore Limited and others
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 3 as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+* SPDX-License-Identifier: GPL-3.0-only
+* MuseScore-Studio-CLA-applies
+*
+* MuseScore Studio
+* Music Composition & Notation
+*
+* Copyright (C) 2021 MuseScore Limited and others
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License version 3 as
+* published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
 
 pragma ComponentBehavior: Bound
 
@@ -33,33 +33,183 @@ import MuseScore.InstrumentsScene
 FocusableControl {
     id: root
 
-    required property AbstractLayoutPanelTreeItem item
-    required property LegacyTreeView treeView
-    required property var modelIndex
     required property int depth
-    required property bool isExpanded
     property string filterKey
-
-    readonly property int type: item ? item.type : LayoutPanelItemType.UNDEFINED
-    readonly property bool isSelected: item && item.isSelected
-    readonly property bool isSelectable: item && item.isSelectable
     readonly property bool isExpandable: item && item.isExpandable
+    required property bool isExpanded
+    property alias isPopupOpened: popupLoader.isPopupOpened
+    readonly property bool isSelectable: item && item.isSelectable
+    readonly property bool isSelected: item && item.isSelected
+    required property AbstractLayoutPanelTreeItem item
+    required property var modelIndex
     readonly property bool settingsAvailable: item && item.settingsAvailable
     readonly property bool settingsEnabled: item && item.settingsEnabled
-
     property int sideMargin: 0
-
-    property alias isPopupOpened: popupLoader.isPopupOpened
-
-    signal clicked(var mouse)
-    signal doubleClicked(var mouse)
-    signal removeSelectionRequested()
+    required property LegacyTreeView treeView
+    readonly property int type: item ? item.type : LayoutPanelItemType.UNDEFINED
 
     signal changeVisibilityOfSelectedRowsRequested(bool visible)
     signal changeVisibilityRequested(var modelIndex, bool visible)
+    signal clicked(var mouse)
+    signal doubleClicked(var mouse)
+    signal dragStarted
+    signal dropped
+    signal removeSelectionRequested
 
-    signal dragStarted()
-    signal dropped()
+    Drag.active: prv.dragged && root.isSelectable
+    Drag.hotSpot.x: width / 2
+    Drag.hotSpot.y: height / 2
+    Drag.keys: [root.filterKey]
+    Drag.source: root
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    focusBorder.drawOutsideParent: false
+    height: parent ? parent.height : implicitHeight
+    implicitHeight: 38
+    implicitWidth: visibilityControls.implicitWidth + 2 * root.sideMargin
+    mouseArea.drag.axis: Drag.YAxis
+    mouseArea.drag.target: root
+    mouseArea.enabled: root.isSelectable
+    mouseArea.hoverEnabled: root.visible
+    mouseArea.preventStealing: true
+    mouseArea.propagateComposedEvents: true
+    navigation.accessible.name: visibilityControls.title
+    navigation.accessible.role: MUAccessible.ListItem
+    navigation.column: 0
+    navigation.name: "LayoutPanelItemDelegate"
+    width: parent ? parent.width : implicitWidth
+
+    background.states: [
+        State {
+            name: "HOVERED"
+            when: root.mouseArea.containsMouse && !root.mouseArea.pressed && !root.isSelected && !prv.dragged
+
+            PropertyChanges {
+                color: ui.theme.buttonColor
+                opacity: ui.theme.buttonOpacityHover
+                target: root.background
+            }
+        },
+        State {
+            name: "PRESSED"
+            when: root.mouseArea.pressed && !root.isSelected && !prv.dragged
+
+            PropertyChanges {
+                color: ui.theme.buttonColor
+                opacity: ui.theme.buttonOpacityHit
+                target: root.background
+            }
+        },
+        State {
+            name: "SELECTED"
+            when: root.isSelected && !root.mouseArea.containsMouse && !root.mouseArea.pressed
+
+            PropertyChanges {
+                color: ui.theme.accentColor
+                opacity: ui.theme.accentOpacityNormal
+                target: root.background
+            }
+        },
+        State {
+            name: "SELECTED_HOVERED"
+            when: root.isSelected && root.mouseArea.containsMouse && !root.mouseArea.pressed
+
+            PropertyChanges {
+                color: ui.theme.accentColor
+                opacity: ui.theme.accentOpacityHover
+                target: root.background
+            }
+        },
+        State {
+            name: "SELECTED_PRESSED"
+            when: root.isSelected && root.mouseArea.pressed
+
+            PropertyChanges {
+                color: ui.theme.accentColor
+                opacity: ui.theme.accentOpacityHit
+                target: root.background
+            }
+        },
+        State {
+            name: "PART_EXPANDED"
+            when: root.isExpanded && !root.isSelected && root.type === LayoutPanelItemType.PART
+
+            PropertyChanges {
+                color: ui.theme.textFieldColor
+                opacity: 1
+                target: root.background
+            }
+        },
+        State {
+            name: "PARENT_EXPANDED"
+            when: root.visible && !root.isSelected && (root.type === LayoutPanelItemType.INSTRUMENT || root.type
+                                                       === LayoutPanelItemType.STAFF)
+
+            PropertyChanges {
+                color: ui.theme.textFieldColor
+                opacity: 1
+                target: root.background
+            }
+        }
+    ]
+    Behavior on opacity {
+        enabled: root.depth !== 0
+
+        NumberAnimation {
+            duration: 150
+        }
+    }
+    states: [
+        State {
+            name: "DRAGGED"
+            when: prv.dragged
+
+            ParentChange {
+                parent: root.treeView.contentItem
+                target: root
+            }
+            PropertyChanges {
+                target: shadow
+                visible: true
+            }
+            AnchorChanges {
+                target: root
+
+                anchors {
+                    horizontalCenter: undefined
+                    verticalCenter: undefined
+                }
+            }
+        }
+    ]
+
+    Keys.onShortcutOverride: function (event) {
+        switch (event.key) {
+        case Qt.Key_Backspace:
+        case Qt.Key_Delete:
+            event.accepted = true;
+            root.removeSelectionRequested();
+            break;
+        default:
+            break;
+        }
+    }
+    mouseArea.onClicked: function (mouse) {
+        root.clicked(mouse);
+    }
+    mouseArea.onDoubleClicked: function (mouse) {
+        root.doubleClicked(mouse);
+    }
+    onNavigationTriggered: {
+        root.clicked(null);
+    }
+    onVisibleChanged: {
+        if (visible) {
+            opacity = 1.0;
+        } else {
+            opacity = 0.0;
+        }
+    }
 
     QtObject {
         id: prv
@@ -68,63 +218,15 @@ FocusableControl {
 
         onDraggedChanged: {
             if (dragged) {
-                root.dragStarted()
+                root.dragStarted();
                 if (root.isExpanded) {
-                    root.treeView.collapse(root.modelIndex)
+                    root.treeView.collapse(root.modelIndex);
                 }
             } else {
-                root.dropped()
+                root.dropped();
             }
         }
     }
-
-    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
-
-    height: parent ? parent.height : implicitHeight
-    width: parent ? parent.width : implicitWidth
-
-    implicitHeight: 38
-    implicitWidth: 248
-
-    Drag.keys: [ root.filterKey ]
-    Drag.active: prv.dragged && root.isSelectable
-    Drag.source: root
-    Drag.hotSpot.x: width / 2
-    Drag.hotSpot.y: height / 2
-
-    navigation.name: "LayoutPanelItemDelegate"
-    navigation.column: 0
-
-    navigation.accessible.role: MUAccessible.ListItem
-    navigation.accessible.name: visibilityControls.title
-
-    onNavigationTriggered: { root.clicked(null) }
-
-    mouseArea.preventStealing: true
-    mouseArea.propagateComposedEvents: true
-
-    mouseArea.hoverEnabled: root.visible
-
-    mouseArea.onClicked: function(mouse) { root.clicked(mouse) }
-    mouseArea.onDoubleClicked: function(mouse) { root.doubleClicked(mouse) }
-    mouseArea.enabled: root.isSelectable
-
-    mouseArea.drag.target: root
-    mouseArea.drag.axis: Drag.YAxis
-
-    Keys.onShortcutOverride: function(event) {
-        switch (event.key) {
-        case Qt.Key_Backspace:
-        case Qt.Key_Delete:
-            event.accepted = true
-            root.removeSelectionRequested()
-            break
-        default:
-            break
-        }
-    }
-
     StyledRectangularShadow {
         id: shadow
 
@@ -132,38 +234,35 @@ FocusableControl {
         visible: false
         z: -1
     }
-
     Loader {
         id: popupLoader
 
-        readonly property StyledPopupView openedPopup: popupLoader.item as StyledPopupView
         readonly property bool isPopupOpened: Boolean(openedPopup) && openedPopup.isOpened
-
-        function openPopup(comp: Component, btn: FlatButton, item) {
-            popupLoader.sourceComponent = comp
-            if (!openedPopup) {
-                return
-            }
-
-            openedPopup.parent = btn
-            openedPopup.needActiveFirstItem = btn.navigation.highlight
-
-            openedPopup.load(item)
-
-            openedPopup.closed.connect(function() {
-                sourceComponent = null
-            })
-
-            openedPopup.open()
-        }
+        readonly property StyledPopupView openedPopup: popupLoader.item as StyledPopupView
 
         function closeOpenedPopup() {
             if (isPopupOpened) {
-                openedPopup.close()
+                openedPopup.close();
             }
         }
-    }
+        function openPopup(comp: Component, btn: FlatButton, item) {
+            popupLoader.sourceComponent = comp;
+            if (!openedPopup) {
+                return;
+            }
 
+            openedPopup.parent = btn;
+            openedPopup.needActiveFirstItem = btn.navigation.highlight;
+
+            openedPopup.load(item);
+
+            openedPopup.closed.connect(function () {
+                sourceComponent = null;
+            });
+
+            openedPopup.open();
+        }
+    }
     Component {
         id: instrumentSettingsComp
 
@@ -176,230 +275,102 @@ FocusableControl {
                 // To prevent that, let the popup close itself, and perform the
                 // actual operation "later", i.e. not (directly or indirectly)
                 // inside the signal handler in the popup.
-                Qt.callLater((root.item as PartTreeItem).replaceInstrument)
+                Qt.callLater((root.item as PartTreeItem).replaceInstrument);
             }
-
             onResetAllFormattingRequested: {
                 // Same as above
-                Qt.callLater((root.item as PartTreeItem).resetAllFormatting)
+                Qt.callLater((root.item as PartTreeItem).resetAllFormatting);
             }
         }
     }
-
     Component {
         id: staffSettingsComp
 
-        StaffSettingsPopup {}
+        StaffSettingsPopup {
+        }
     }
-
     Component {
         id: systemObjectsLayerSettingsComp
 
-        SystemObjectsLayerSettingsPopup {}
+        SystemObjectsLayerSettingsPopup {
+        }
     }
-
     VisibilityControls {
         id: visibilityControls
 
         anchors.fill: parent
         anchors.leftMargin: root.sideMargin
         anchors.rightMargin: root.sideMargin
-
-        navigationPanel: root.navigation.panel
-        navigationRow: root.navigation.row
-
-        title: root.item ? root.item.title : ""
-        isRootControl: Boolean(root.item) && root.type === LayoutPanelItemType.PART
-
-        useVisibilityButton: root.type !== LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
-        isVisible: Boolean(root.item) && root.item.isVisible
-        onVisibilityButtonClicked: function(isVisible) {
-            if (root.isSelected) {
-                root.changeVisibilityOfSelectedRowsRequested(!isVisible)
-            } else {
-                root.changeVisibilityRequested(root.modelIndex, !isVisible)
-            }
-        }
-
-        showDashIcon: root.type === LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
-
+        expandableDepth: root.depth
         isExpandable: root.isExpandable
         isExpanded: root.isExpanded
-        expandableDepth: root.depth
-        onExpandButtonClicked: function(expand) {
+        isRootControl: Boolean(root.item) && root.type === LayoutPanelItemType.PART
+        isVisible: Boolean(root.item) && root.item.isVisible
+        navigationPanel: root.navigation.panel
+        navigationRow: root.navigation.row
+        showDashIcon: root.type === LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
+        title: root.item ? root.item.title : ""
+        useVisibilityButton: root.type !== LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
+
+        onExpandButtonClicked: function (expand) {
             if (expand) {
-                root.treeView.expand(root.modelIndex)
+                root.treeView.expand(root.modelIndex);
             } else {
-                root.treeView.collapse(root.modelIndex)
+                root.treeView.collapse(root.modelIndex);
+            }
+        }
+        onVisibilityButtonClicked: function (isVisible) {
+            if (root.isSelected) {
+                root.changeVisibilityOfSelectedRowsRequested(!isVisible);
+            } else {
+                root.changeVisibilityRequested(root.modelIndex, !isVisible);
             }
         }
 
         FlatButton {
             id: settingsButton
 
-            visible: root.settingsAvailable
             enabled: root.visible && root.settingsEnabled
-
-            objectName: "SettingsBtn"
+            icon: IconCode.SETTINGS_COG
+            navigation.accessible.name: qsTrc("layoutpanel", "Settings")
+            navigation.column: 3
             navigation.panel: visibilityControls.navigationPanel
             navigation.row: visibilityControls.navigationRow
-            navigation.column: 3
-            navigation.accessible.name: qsTrc("layoutpanel", "Settings")
+            objectName: "SettingsBtn"
+            visible: root.settingsAvailable
 
-            icon: IconCode.SETTINGS_COG
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 150
+                }
+            }
 
             onClicked: {
                 if (popupLoader.isPopupOpened) {
-                    popupLoader.closeOpenedPopup()
-                    return
+                    popupLoader.closeOpenedPopup();
+                    return;
                 }
 
-                let comp = null
-                let item = {}
+                let comp = null;
+                let item = {};
 
                 if (root.type === LayoutPanelItemType.PART) {
-                    comp = instrumentSettingsComp
+                    comp = instrumentSettingsComp;
 
-                    item["partId"] = root.item.id
-                    item["instrumentId"] = (root.item as PartTreeItem).instrumentId()
+                    item["partId"] = root.item.id;
+                    item["instrumentId"] = (root.item as PartTreeItem).instrumentId();
                 } else if (root.type === LayoutPanelItemType.STAFF) {
-                    comp = staffSettingsComp
+                    comp = staffSettingsComp;
 
-                    item["id"] = root.item.id
+                    item["id"] = root.item.id;
                 } else if (root.type == LayoutPanelItemType.SYSTEM_OBJECTS_LAYER) {
-                    comp = systemObjectsLayerSettingsComp
+                    comp = systemObjectsLayerSettingsComp;
 
-                    item["staffId"] = (root.item as SystemObjectsLayerTreeItem).staffId()
+                    item["staffId"] = (root.item as SystemObjectsLayerTreeItem).staffId();
                 }
 
-                popupLoader.openPopup(comp, this, item)
-            }
-
-            Behavior on opacity {
-                NumberAnimation { duration: 150 }
+                popupLoader.openPopup(comp, this, item);
             }
         }
     }
-
-    onVisibleChanged: {
-        if (visible) {
-            opacity = 1.0
-        } else {
-            opacity = 0.0
-        }
-    }
-
-    Behavior on opacity {
-        enabled: root.depth !== 0
-        NumberAnimation { duration: 150 }
-    }
-
-    focusBorder.drawOutsideParent: false
-
-    background.states: [
-        State {
-            name: "HOVERED"
-            when: root.mouseArea.containsMouse && !root.mouseArea.pressed && !root.isSelected && !prv.dragged
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.buttonColor
-                opacity: ui.theme.buttonOpacityHover
-            }
-        },
-
-        State {
-            name: "PRESSED"
-            when: root.mouseArea.pressed && !root.isSelected && !prv.dragged
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.buttonColor
-                opacity: ui.theme.buttonOpacityHit
-            }
-        },
-
-        State {
-            name: "SELECTED"
-            when: root.isSelected && !root.mouseArea.containsMouse && !root.mouseArea.pressed
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.accentColor
-                opacity: ui.theme.accentOpacityNormal
-            }
-        },
-
-        State {
-            name: "SELECTED_HOVERED"
-            when: root.isSelected && root.mouseArea.containsMouse && !root.mouseArea.pressed
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.accentColor
-                opacity: ui.theme.accentOpacityHover
-            }
-        },
-
-        State {
-            name: "SELECTED_PRESSED"
-            when: root.isSelected && root.mouseArea.pressed
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.accentColor
-                opacity: ui.theme.accentOpacityHit
-            }
-        },
-
-        State {
-            name: "PART_EXPANDED"
-            when: root.isExpanded && !root.isSelected &&
-                  root.type === LayoutPanelItemType.PART
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.textFieldColor
-                opacity: 1
-            }
-        },
-
-        State {
-            name: "PARENT_EXPANDED"
-            when: root.visible && !root.isSelected &&
-                  (root.type === LayoutPanelItemType.INSTRUMENT ||
-                   root.type === LayoutPanelItemType.STAFF)
-
-            PropertyChanges {
-                target: root.background
-                color: ui.theme.textFieldColor
-                opacity: 1
-            }
-        }
-    ]
-
-    states: [
-        State {
-            when: prv.dragged
-            name: "DRAGGED"
-
-            ParentChange {
-                target: root
-                parent: root.treeView.contentItem
-            }
-
-            PropertyChanges {
-                target: shadow
-                visible: true
-            }
-
-            AnchorChanges {
-                target: root
-                anchors {
-                    verticalCenter: undefined
-                    horizontalCenter: undefined
-                }
-            }
-        }
-    ]
 }
