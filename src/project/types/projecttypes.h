@@ -23,6 +23,7 @@
 #pragma once
 
 #include <variant>
+#include <stdexcept>
 
 #include <QString>
 #include <QUrl>
@@ -32,7 +33,6 @@
 
 #include "projectmeta.h"
 
-#include "cloud/cloudtypes.h"
 #include "notation/inotation.h"
 #include "notation/notationtypes.h"
 #include "../inotationwriter.h"
@@ -91,37 +91,11 @@ enum class Type
 {
     Undefined,
     Local,
-    Cloud
 };
 Q_ENUM_NS(Type)
 }
 
 using SaveLocationType = _SaveLocationType::Type;
-
-struct CloudProjectInfo {
-    QUrl sourceUrl;
-    int revisionId = 0;
-    QString name;
-
-    muse::cloud::Visibility visibility = muse::cloud::Visibility::Private;
-
-    bool isValid() const
-    {
-        return !sourceUrl.isEmpty();
-    }
-};
-
-struct CloudAudioInfo {
-    QString name;
-    QUrl url;
-    muse::cloud::Visibility visibility = muse::cloud::Visibility::Private;
-    bool replaceExisting = false;
-
-    bool isValid() const
-    {
-        return !name.isEmpty();
-    }
-};
 
 struct ExportInfo {
     QString id;
@@ -132,57 +106,47 @@ struct ExportInfo {
 
 struct SaveLocation
 {
+private:
+    muse::io::path_t data;
+public:
     SaveLocationType type = SaveLocationType::Undefined;
 
-    std::variant<muse::io::path_t, CloudProjectInfo> data;
 
     bool isLocal() const
     {
-        return type == SaveLocationType::Local
-               && std::holds_alternative<muse::io::path_t>(data);
-    }
-
-    bool isCloud() const
-    {
-        return type == SaveLocationType::Cloud
-               && std::holds_alternative<CloudProjectInfo>(data);
+        return type == SaveLocationType::Local;
     }
 
     bool isValid() const
     {
-        return isLocal() || isCloud();
+        return isLocal();
     }
 
     const muse::io::path_t& localPath() const
     {
+        if (!isLocal()) {
+            throw std::bad_variant_access();
+        }
         IF_ASSERT_FAILED(isLocal()) {
             static muse::io::path_t null;
             return null;
         }
 
-        return std::get<muse::io::path_t>(data);
-    }
-
-    const CloudProjectInfo& cloudInfo() const
-    {
-        IF_ASSERT_FAILED(isCloud()) {
-            static CloudProjectInfo null;
-            return null;
-        }
-
-        return std::get<CloudProjectInfo>(data);
+        return data;
     }
 
     SaveLocation() = default;
 
-    SaveLocation(SaveLocationType type, const std::variant<muse::io::path_t, CloudProjectInfo>& data = {})
-        : type(type), data(data) {}
+    explicit SaveLocation(SaveLocationType locationType, const muse::io::path_t& locationPath = {})
+        : data(locationPath), type(locationType)
+    {
+        if (locationType != SaveLocationType::Local && !locationPath.empty()) {
+            throw std::invalid_argument("Undefined save location cannot contain a path");
+        }
+    }
 
     SaveLocation(const muse::io::path_t& localPath)
-        : type(SaveLocationType::Local), data(localPath) {}
-
-    SaveLocation(const CloudProjectInfo& cloudInfo)
-        : type(SaveLocationType::Cloud), data(cloudInfo) {}
+        : data(localPath), type(SaveLocationType::Local) {}
 };
 
 struct ProjectFile {
@@ -318,24 +282,6 @@ struct Template
 };
 
 using Templates = QList<Template>;
-
-struct ProjectBeingDownloaded {
-    int scoreId = 0;
-    muse::ProgressPtr progress;
-};
-
-namespace _GenerateAudioTimePeriodType {
-Q_NAMESPACE;
-
-enum class Type {
-    Never = 0,
-    Always,
-    AfterCertainNumberOfSaves
-};
-Q_ENUM_NS(Type)
-}
-
-using GenerateAudioTimePeriodType = _GenerateAudioTimePeriodType::Type;
 
 namespace _MigrationType {
 Q_NAMESPACE;

@@ -27,26 +27,25 @@ import Muse.UiComponents
 
 ColumnLayout {
     id: root
+
     spacing: 24
 
     property string appVersion: ""
     property bool isApplyLeland: true
     property bool isApplyEdwin: true
     property bool isRemapPercussion: true
-
-    function activateNavigation()   {
-        applyBtn.navigation.requestActive()
-        accessibleInfo.readInfo()
-    }
-
-    signal isApplyLelandChangeRequested(bool applyLeland)
-    signal isApplyEdwinChangeRequested(bool applyEdwin)
-    signal isRemapPercussionChangeRequested(bool remapPercussion)
-    signal watchVideoRequested()
-
     property NavigationPanel navigationPanel: NavigationPanel {
         name: "MigrationContentPanel"
         accessible.role: MUAccessible.Dialog
+    }
+
+    signal isApplyEdwinChangeRequested(bool applyEdwin)
+    signal isApplyLelandChangeRequested(bool applyLeland)
+    signal isRemapPercussionChangeRequested(bool remapPercussion)
+
+    function activateNavigation() {
+        applyBtn.navigation.requestActive();
+        accessibleInfo.readInfo();
     }
 
     AccessibleItem {
@@ -61,7 +60,6 @@ ColumnLayout {
             accessibleInfo.ignored = false
             accessibleInfo.focused = true
         }
-
         function resetFocus() {
             accessibleInfo.ignored = true
             accessibleInfo.focused = false
@@ -77,21 +75,18 @@ ColumnLayout {
             font: ui.theme.tabBoldFont
             text: qsTrc("project/migration", "This file was last saved in MuseScore %1").arg(root.appVersion)
         }
-
         StyledTextLabel {
             id: headerSubtitle
             text: qsTrc("project/migration", "Select the engraving improvements you would like to apply to your score")
         }
     }
-
     Rectangle {
         id: imageRect
+        border.width: 1
+        border.color: UiEngine.liteTheme.strokeColor
         color: "#F9F9F9"
         height: 178
         radius: 10
-
-        border.width: 1
-        border.color: ui.theme.strokeColor
 
         Layout.fillWidth: true
 
@@ -102,71 +97,59 @@ ColumnLayout {
             anchors.centerIn: parent
         }
     }
-
     ColumnLayout {
         id: checkboxes
         spacing: 8
 
         CheckBox {
             id: lelandOption
-            text: qsTrc("project/migration", "Our new notation font, Leland")
+
             checked: root.isApplyLeland
 
             navigation.panel: root.navigationPanel
             navigation.row: 1
+            text: qsTranslate("project/migration", "Our new notation font, Leland")
 
             onClicked: {
                 root.isApplyLelandChangeRequested(!checked)
             }
         }
-
         CheckBox {
             id: edwinOption
-            text: qsTrc("project/migration", "Our new text font, Edwin")
+
             checked: root.isApplyEdwin
 
             navigation.panel: root.navigationPanel
             navigation.row: 2
+            text: qsTranslate("project/migration", "Our new text font, Edwin")
 
             onClicked: {
                 root.isApplyEdwinChangeRequested(!checked)
             }
         }
-
         CheckBox {
             id: percussionOption
-            text: qsTrc("project/migration", "Our new notation and sound mapping for <a href=\"%1\">MDL percussion</a>")
-                  .arg("https://musescore.org/node/367337") // non-'/en' URL should redirect to translated version, if available
+
             checked: root.isRemapPercussion
 
             navigation.panel: root.navigationPanel
             navigation.row: 3
+            text: qsTranslate("project/migration", "Our new notation and sound mapping for MDL percussion")
 
             onClicked: {
                 root.isRemapPercussionChangeRequested(!checked)
             }
         }
     }
-
     ColumnLayout {
         id: info
         spacing: 12
 
         StyledTextLabel {
             id: affectedLabel
-            text: qsTrc("project/migration", "Please note: score layouts will be affected by improvements to MuseScore Studio")
-        }
 
-        FlatButton {
-            id: videoButton
-            text: qsTrc("project/migration", "Watch video")
-
-            navigation.panel: root.navigationPanel
-            navigation.row: 4
-
-            onClicked: {
-                root.watchVideoRequested()
-            }
+            text: qsTranslate("project/migration",
+                              "Please note: score layouts will be affected by improvements to MuseScore Studio")
         }
     }
 }

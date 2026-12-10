@@ -19,6 +19,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 
@@ -53,23 +55,6 @@ ExportSettingsPage {
                 wrapMode: Text.WordWrap
             }
 
-            FlatButton {
-                id: downloadButton
-
-                text: qsTrc("project/export", "Download FFmpeg")
-                icon: IconCode.OPEN_LINK
-                isNarrow: true
-                orientation: Qt.Horizontal
-
-                navigation.name: "ExportDownloadFFmpeg"
-                navigation.panel: root.navigationPanel
-                navigation.row: root.navigationOrder
-
-                onClicked: {
-                    api.launcher.openUrl("https://handbook.musescore.org/video/installing-ffmpeg")
-                }
-            }
-
             FilePicker {
                 width: parent.width
 
@@ -84,7 +69,7 @@ ExportSettingsPage {
                 path: root.model ? root.model.ffmpegDir : ""
 
                 navigation: root.navigationPanel
-                navigationRowOrderStart: downloadButton.navigation.order + 1
+                navigationRowOrderStart: root.navigationOrder
 
                 onPathEdited: function(newPath) {
                     if (root.model) {
@@ -117,6 +102,12 @@ ExportSettingsPage {
 
                 StyledDropdown {
                     id: videoResolutionDropdown
+
+                    property Binding _liteEnabled: Binding {
+                        property: "enabled"
+                        target: videoResolutionDropdown
+                        value: root.model && !root.model.isPracticeVideo
+                    }
                     Layout.preferredWidth: 126
 
                     navigation.name: "VideoResolutionDropdown"

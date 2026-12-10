@@ -25,7 +25,6 @@ import QtQuick.Layouts
 import Muse.Ui
 import Muse.UiComponents
 import MuseScore.Project
-import Muse.Cloud
 
 import "internal/ScoresPage"
 
@@ -34,112 +33,104 @@ FocusScope {
 
     property string subSection: ""
 
-    signal subSectionApplied()
+    signal subSectionApplied
+
+    function applySubSection() {
+        switch (root.subSection) {
+        case "newAndRecent":
+            scoresPageModel.tabIndex = 0;
+            break;
+        default:
+            return;
+        }
+
+        root.subSectionApplied();
+    }
+
+    Component.onCompleted: {
+        applySubSection();
+        tabBar.completed = true;
+    }
+    onSubSectionChanged: applySubSection()
 
     QtObject {
         id: prv
 
         readonly property int sideMargin: 46
     }
-
-    onSubSectionChanged: applySubSection()
-
-    function applySubSection() {
-        switch (root.subSection) {
-        case "newAndRecent": scoresPageModel.tabIndex = 0; break
-        case "myOnlineScores": scoresPageModel.tabIndex = 1; break
-        default: return
-        }
-
-        root.subSectionApplied()
-    }
-
     NavigationSection {
         id: navSec
         name: "RecentScores"
+
         enabled: root.enabled && root.visible
         order: 3
+
         onActiveChanged: {
             if (navSec.active) {
                 root.forceActiveFocus()
             }
         }
     }
-
     ScoresPageModel {
         id: scoresPageModel
 
         onTabIndexChanged: {
-            tabBar.currentIndex = scoresPageModel.tabIndex
+            tabBar.currentIndex = 0;
         }
     }
-
-    Component.onCompleted: {
-        applySubSection()
-        tabBar.currentIndex = scoresPageModel.tabIndex
-        tabBar.completed = true
-    }
-
     Rectangle {
         id: background
 
         anchors.fill: parent
-
         color: ui.theme.backgroundSecondaryColor
     }
-
     RowLayout {
         id: topLayout
-
-        anchors.top: parent.top
         anchors.topMargin: prv.sideMargin
+
         anchors.left: parent.left
         anchors.leftMargin: prv.sideMargin
         anchors.right: parent.right
         anchors.rightMargin: prv.sideMargin
-
+        anchors.top: parent.top
         spacing: 12
 
         NavigationPanel {
             id: navSearchPanel
-            name: "HomeScoresSearch"
-            enabled: topLayout.enabled && topLayout.visible
-            section: navSec
-            order: 1
-            accessible.name: qsTrc("project", "Scores")
-        }
 
+            accessible.name: qsTranslate("project", "Scores")
+            enabled: topLayout.enabled && topLayout.visible
+            name: "HomeScoresSearch"
+            order: 1
+            section: navSec
+        }
         StyledTextLabel {
             id: pageTitle
-            Layout.fillWidth: true
 
+            Layout.fillWidth: true
             text: qsTrc("project", "Scores")
             font: ui.theme.titleBoldFont
             horizontalAlignment: Text.AlignLeft
         }
-
         SearchField {
             id: searchField
 
             Layout.preferredWidth: 220
-
+            accessible.name: qsTranslate("project", "Search recent scores")
             navigation.name: "Scores Search"
-            navigation.panel: navSearchPanel
             navigation.order: 1
-            accessible.name: qsTrc("project", "Search recent scores")
+            navigation.panel: navSearchPanel
         }
     }
-
     RowLayout {
         id: controlsRow
-
-        anchors.top: topLayout.bottom
         anchors.topMargin: prv.sideMargin
+
         anchors.left: parent.left
         anchors.leftMargin: prv.sideMargin
         anchors.right: parent.right
         anchors.rightMargin: prv.sideMargin
-
+        anchors.top: topLayout.bottom
         spacing: 12
 
         StyledTabBar {
@@ -148,6 +139,7 @@ FocusScope {
             property bool completed: false
 
             Layout.fillWidth: true
+            currentIndex: 0
 
             onCurrentIndexChanged: {
                 if (completed) {
@@ -161,60 +153,38 @@ FocusScope {
                 section: navSec
                 direction: NavigationPanel.Horizontal
                 order: 2
+
                 accessible.name: qsTrc("project", "Scores tab bar")
                 enabled: tabBar.enabled && tabBar.visible
 
-                onNavigationEvent: function(event) {
+                onNavigationEvent: function (event) {
                     if (event.type === NavigationEvent.AboutActive) {
                         event.setData("controlName", tabBar.currentItem.navigation.name)
                     }
                 }
             }
-
             StyledTabButton {
+                navigation.column: 1
                 text: qsTrc("project", "New & recent")
-
                 navigation.name: "NewAndRecent"
                 navigation.panel: navTabPanel
-                navigation.column: 1
-            }
-
-            StyledTabButton {
-                text: qsTrc("project", "My online scores")
-
-                navigation.name: "MyOnlineScores"
-                navigation.panel: navTabPanel
-                navigation.column: 2
             }
         }
-
         NavigationPanel {
             id: viewButtonsNavPanel
-            name: "ViewButtons"
-            enabled: tabBar.enabled && tabBar.visible
-            section: navSec
-            order: 3
+
+            accessible.name: qsTranslate("project", "View buttons")
             direction: NavigationPanel.Horizontal
-            accessible.name: qsTrc("project", "View buttons")
-        }
-
-        FlatButton {
-            id: refreshButton
-
-            visible: tabBar.currentIndex === 1
-
-            navigation.panel: viewButtonsNavPanel
-            navigation.order: 1
-
-            icon: IconCode.UPDATE
-            text: qsTrc("project", "Refresh")
-            orientation: Qt.Horizontal
+            enabled: tabBar.enabled && tabBar.visible
+            name: "ViewButtons"
+            order: 3
+            section: navSec
         }
 
         RadioButtonGroup {
             id: viewTypeRadioButtons
 
-            property int navigationOrderStart: refreshButton.navigation.order + 1
+            property int navigationOrderStart: 1
 
             implicitHeight: ui.theme.defaultButtonSize
 
@@ -244,116 +214,51 @@ FocusScope {
             }
         }
     }
-
     Loader {
         id: contentLoader
 
-        anchors.top: controlsRow.bottom
+        anchors.bottom: buttonsPanel.top
         anchors.topMargin: 24
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: buttonsPanel.top
-
+        anchors.top: controlsRow.bottom
         sourceComponent: {
             if (!tabBar.completed || tabBar.currentIndex < 0) {
                 return null
             }
 
-            return [newAndRecentComp, onlineScoresComp][tabBar.currentIndex]
+            return newAndRecentComp;
         }
     }
-
     Component {
         id: newAndRecentComp
 
         RecentScoresView {
             anchors.fill: parent
-
-            viewType: scoresPageModel.viewType
-            searchText: searchField.searchText
-
             backgroundColor: background.color
-            sideMargin: prv.sideMargin
-
             navigationSection: navSec
             navigationOrder: 4
+            viewType: scoresPageModel.viewType
+            searchText: searchField.searchText
+            sideMargin: prv.sideMargin
 
             onCreateNewScoreRequested: {
                 scoresPageModel.createNewScore()
             }
-
-            onOpenScoreRequested: function(scorePath, displayName) {
+            onOpenScoreRequested: function (scorePath, displayName) {
                 Qt.callLater(scoresPageModel.openScore, scorePath, displayName)
             }
-
-            onRevealInFileBrowserRequested: function(scorePath) {
+            onRevealInFileBrowserRequested: function (scorePath) {
                 Qt.callLater(scoresPageModel.revealInFileBrowser, scorePath)
-            }
-
-            onViewOnlineRequested: function(scoreId) {
-                Qt.callLater(scoresPageModel.viewOnline, scoreId)
-            }
-
-            onDeleteScoreRequested: function(scoreId, scoreName) {
-                Qt.callLater(scoresPageModel.deleteScore, scoreId, scoreName)
             }
         }
     }
-
-    Component {
-        id: onlineScoresComp
-
-        CloudScoresView {
-            id: cloudScoresView
-            anchors.fill: parent
-
-            viewType: scoresPageModel.viewType
-            searchText: searchField.searchText
-
-            backgroundColor: background.color
-            sideMargin: prv.sideMargin
-
-            navigationSection: navSec
-            navigationOrder: 4
-
-            onCreateNewScoreRequested: {
-                scoresPageModel.createNewScore()
-            }
-
-            onOpenScoreRequested: function(scorePath, displayName) {
-                Qt.callLater(scoresPageModel.openScore, scorePath, displayName)
-            }
-
-            onRevealInFileBrowserRequested: function(scorePath) {
-                Qt.callLater(scoresPageModel.revealInFileBrowser, scorePath)
-            }
-
-            onViewOnlineRequested: function(scoreId) {
-                Qt.callLater(scoresPageModel.viewOnline, scoreId)
-            }
-
-            onDeleteScoreRequested: function(scoreId, scoreName) {
-                Qt.callLater(scoresPageModel.deleteScore, scoreId, scoreName)
-            }
-
-            Connections {
-                target: refreshButton
-
-                function onClicked() {
-                    cloudScoresView.refresh()
-                }
-            }
-        }
-    }
-
     Rectangle {
         id: buttonsPanel
 
         anchors.bottom: parent.bottom
-
         height: 100
         width: parent.width
-
         color: ui.theme.backgroundSecondaryColor
 
         NavigationPanel {
@@ -366,36 +271,16 @@ FocusScope {
             //: accessibility name for the panel at the bottom of the "Scores" page
             accessible.name: qsTrc("project", "Scores actions")
         }
-
-        FlatButton {
-            anchors.left: parent.left
-            anchors.leftMargin: prv.sideMargin
-            anchors.verticalCenter: parent.verticalCenter
-
-            navigation.name: "ScoreManager"
-            navigation.panel: navBottomPanel
-            navigation.column: 1
-
-            minWidth: 216
-            text: qsTrc("project", "Score manager (online)")
-
-            onClicked: {
-                scoresPageModel.openScoreManager()
-            }
-        }
-
         Row {
-            anchors.right : parent.right
+            anchors.right: parent.right
             anchors.rightMargin: prv.sideMargin
             anchors.verticalCenter: parent.verticalCenter
-
             spacing: 12
 
             FlatButton {
                 navigation.name: "NewScore"
                 navigation.panel: navBottomPanel
                 navigation.column: 2
-
                 accentButton: true
                 text: qsTrc("project", "New")
 
@@ -403,24 +288,10 @@ FocusScope {
                     scoresPageModel.createNewScore()
                 }
             }
-
             FlatButton {
-                navigation.name: "ConvertFileToScore"
-                navigation.panel: navBottomPanel
-                navigation.column: 3
-
-                text: qsTrc("project", "Convert…")
-
-                onClicked: {
-                    scoresPageModel.convertFileToScore()
-                }
-            }
-
-            FlatButton {
+                navigation.column: 4
                 navigation.name: "Open other Score"
                 navigation.panel: navBottomPanel
-                navigation.column: 4
-
                 text: qsTrc("project", "Open other…")
 
                 onClicked: {

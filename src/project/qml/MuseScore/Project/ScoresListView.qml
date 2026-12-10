@@ -19,6 +19,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -48,12 +50,7 @@ Item {
     signal createNewScoreRequested()
     signal openScoreRequested(var scorePath, var displayName)
     signal revealInFileBrowserRequested(var scorePath)
-    signal viewOnlineRequested(var scoreId)
     signal removeFromRecentFilesRequested(var scorePath)
-    signal deleteScoreRequested(var scoreId, var scoreName)
-    signal retryRequested()
-    signal cancelConversionRequested(int convertType, int convertId)
-    signal cancelUploadRequested(int uploadId)
 
     component ColumnItem : QtObject {
         property string header
@@ -225,43 +222,27 @@ Item {
                         columnSpacing: view.columnSpacing
                         showRemoveFromRecentFiles: root.allowRemoveFromRecentFiles
 
-                        mouseArea.enabled: !item.isProcessing
 
                         navigation.panel: navPanel
                         navigation.row: index + 1
                         navigation.column: 0
 
-                        onClicked: {
-                            if (!item.isProcessing) {
-                                root.openScoreRequested(score.path, score.name)
-                            }
+                        onClicked: function (): void {
+                            root.openScoreRequested(item._liteScorePath, item._liteScoreName);
                         }
 
                         onRevealInFileBrowserRequested: function(scorePath) {
                             root.revealInFileBrowserRequested(scorePath)
                         }
 
-                        onViewOnlineRequested: function(scoreId) {
-                            root.viewOnlineRequested(scoreId)
-                        }
 
                         onRemoveFromRecentFilesRequested: function(scorePath) {
                             root.removeFromRecentFilesRequested(scorePath)
                         }
 
-                        onDeleteScoreRequested: function(scoreId, scoreName) {
-                            root.deleteScoreRequested(scoreId, scoreName)
-                        }
 
-                        onRetryRequested: root.retryRequested()
 
-                        onCancelUploadRequested: function(uploadId) {
-                            root.cancelUploadRequested(uploadId)
-                        }
 
-                        onCancelConversionRequested: function(convertType, convertId) {
-                            root.cancelConversionRequested(convertType, convertId)
-                        }
                     }
                 }
             }

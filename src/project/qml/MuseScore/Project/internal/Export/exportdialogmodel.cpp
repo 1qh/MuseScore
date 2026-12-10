@@ -19,6 +19,17 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "importexport/audioexport/iaudioexportconfiguration.h"
+#include "importexport/imagesexport/iimagesexportconfiguration.h"
+#include "importexport/lyricsexport/ilyricsexportconfiguration.h"
+#include "importexport/mei/imeiconfiguration.h"
+#include "importexport/midi/imidiconfiguration.h"
+#include "importexport/mnx/imnxconfiguration.h"
+#include "importexport/videoexport/ivideoexportconfiguration.h"
+#include "iprojectconfiguration.h"
+#include "importexport/musicxml/imusicxmlconfiguration.h"
+#include <QMessageLogContext>
+#include <QDebug>
 #include "exportdialogmodel.h"
 
 #include <algorithm>
@@ -627,6 +638,7 @@ QVariantList ExportDialogModel::availableViewModes() const
     std::map<ViewMode, QString> viewModes {
         { ViewMode::PageFull, muse::qtrc("project/export", "Use page layout") },
         { ViewMode::Flexible, muse::qtrc("project/export", "Reflow to fit video resolution") },
+        { ViewMode::Practice, muse::qtrc("project/export", "Practice: keyboard and two systems (4K, 30 fps, HEVC)") },
     };
 
     QVariantList result;
@@ -649,11 +661,33 @@ void ExportDialogModel::setViewMode(ViewMode v)
 
     videoExportConfiguration()->setViewMode(v);
     emit viewModeChanged(v);
+    emit viewModeCodeChanged();
+    emit isPracticeVideoChanged();
+    emit videoResolutionChanged(videoResolution());
 }
 
 ExportDialogModel::ViewMode ExportDialogModel::viewMode() const
 {
     return videoExportConfiguration()->viewMode();
+}
+
+auto ExportDialogModel::viewModeCode() const -> int
+{
+    return static_cast<int>(viewMode());
+}
+
+void ExportDialogModel::setViewModeCode(int code)
+{
+    switch (code) {
+    case static_cast<int>(ViewMode::PageFull):
+    case static_cast<int>(ViewMode::Flexible):
+    case static_cast<int>(ViewMode::Practice):
+        setViewMode(static_cast<ViewMode>(code));
+        return;
+    default:
+        qFatal() << "Unknown video view mode code";
+        std::abort();
+    }
 }
 
 bool ExportDialogModel::isFFmpegAvailable() const
@@ -663,6 +697,11 @@ bool ExportDialogModel::isFFmpegAvailable() const
 #else
     return false;
 #endif
+}
+
+auto ExportDialogModel::isPracticeVideo() const -> bool
+{
+    return viewMode() == ViewMode::Practice;
 }
 
 QString ExportDialogModel::ffmpegDir() const

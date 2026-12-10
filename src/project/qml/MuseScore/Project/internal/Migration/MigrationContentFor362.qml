@@ -27,19 +27,18 @@ import Muse.UiComponents
 
 ColumnLayout {
     id: root
-    spacing: 16
 
     property string appVersion: ""
     property bool isRemapPercussion: true
+
+    signal isRemapPercussionChangeRequested(bool remapPercussion)
 
     function activateNavigation() {
         applyBtn.navigation.requestActive()
         accessibleInfo.readInfo()
     }
 
-    signal isRemapPercussionChangeRequested(bool remapPercussion)
-    signal watchVideoRequested()
-
+    spacing: 16
     property NavigationPanel navigationPanel: NavigationPanel {
         name: "MigrationPanel"
         accessible.role: MUAccessible.Dialog
@@ -63,13 +62,12 @@ ColumnLayout {
             accessibleInfo.focused = false
         }
     }
-
     StyledTextLabel {
         id: headerTitle
         text: qsTrc("project/migration", "This file was last saved in MuseScore %1").arg(root.appVersion)
+
         font: ui.theme.tabBoldFont
     }
-
     StyledTextLabel {
         id: headerSubtitle
         text: qsTrc("project/migration", "Please note that the appearance of your score will change due to improvements we have made to default settings for beaming, ties, slurs, system objects and horizontal spacing.")
@@ -79,31 +77,16 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.fillWidth: true
     }
-
     CheckBox {
         id: percussionOption
-        text: qsTrc("project/migration", "Use our new notation and sound mapping for <a href=\"%1\">MDL percussion</a>")
-              .arg("https://musescore.org/node/367337") // non-'/en' URL should redirect to translated version, if available
-        checked: root.isRemapPercussion
 
+        checked: root.isRemapPercussion
         navigation.panel: root.navigationPanel
         navigation.row: 1
+        text: qsTranslate("project/migration", "Use our new notation and sound mapping for MDL percussion")
 
         onClicked: {
             root.isRemapPercussionChangeRequested(!checked)
-        }
-    }
-
-    FlatButton {
-        id: watchVideo
-
-        text: qsTrc("project/migration", "Watch video about changes")
-
-        navigation.panel: root.navigationPanel
-        navigation.row: 2
-
-        onClicked: {
-            root.watchVideoRequested()
         }
     }
 }

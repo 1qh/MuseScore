@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <QObject>
 #include <QAbstractListModel>
 #include <qqmlintegration.h>
 #include <QQmlParserStatus>
@@ -50,10 +51,40 @@
 
 class QItemSelectionModel;
 
+namespace mu::iex::audioexport {
+class IAudioExportConfiguration;
+}
+namespace mu::iex::imagesexport {
+class IImagesExportConfiguration;
+}
+namespace mu::iex::lrcexport {
+class ILyricsExportConfiguration;
+}
+namespace mu::iex::mei {
+class IMeiConfiguration;
+}
+namespace mu::iex::midi {
+class IMidiImportExportConfiguration;
+}
+namespace mu::iex::mnxio {
+class IMnxConfiguration;
+}
+namespace mu::iex::musicxml {
+class IMusicXmlConfiguration;
+}
+namespace mu::iex::videoexport {
+class IVideoExportConfiguration;
+}
+namespace mu::project {
+class IProjectConfiguration;
+}
+
 namespace mu::project {
 class ExportDialogModel : public QAbstractListModel, public QQmlParserStatus, public muse::async::Asyncable, public muse::Contextable
 {
     Q_OBJECT
+    Q_PROPERTY(QString liteFfmpegDir READ ffmpegDir WRITE setFFmpegDir NOTIFY ffmpegDirChanged FINAL)
+    Q_PROPERTY(QString liteVideoResolution READ videoResolution WRITE setVideoResolution NOTIFY videoResolutionChanged FINAL)
     Q_INTERFACES(QQmlParserStatus)
 
     Q_PROPERTY(int selectionLength READ selectionLength NOTIFY selectionChanged)
@@ -83,6 +114,9 @@ class ExportDialogModel : public QAbstractListModel, public QQmlParserStatus, pu
     using ViewMode = mu::iex::videoexport::ViewMode;
     Q_ENUM(ViewMode);
     Q_PROPERTY(ViewMode viewMode READ viewMode WRITE setViewMode NOTIFY viewModeChanged FINAL)
+    Q_PROPERTY(int viewModeCode READ viewModeCode WRITE setViewModeCode NOTIFY viewModeCodeChanged FINAL)
+    Q_PROPERTY(QVariantList videoViewModes READ availableViewModes CONSTANT FINAL)
+    Q_PROPERTY(bool isPracticeVideo READ isPracticeVideo NOTIFY isPracticeVideoChanged FINAL)
 
     Q_PROPERTY(int sampleRate READ sampleRate WRITE setSampleRate NOTIFY sampleRateChanged)
     Q_PROPERTY(int bitRate READ bitRate WRITE setBitRate NOTIFY bitRateChanged)
@@ -108,6 +142,7 @@ class ExportDialogModel : public QAbstractListModel, public QQmlParserStatus, pu
                WRITE setShouldDestinationFolderBeOpenedOnExport NOTIFY shouldDestinationFolderBeOpenedOnExportChanged)
 
     Q_PROPERTY(bool isFFmpegAvailable READ isFFmpegAvailable NOTIFY isFFmpegAvailableChanged)
+    Q_PROPERTY(QStringList videoResolutions READ availableVideoResolutions CONSTANT FINAL)
     Q_PROPERTY(QString ffmpegDir READ ffmpegDir WRITE setFFmpegDir NOTIFY ffmpegDirChanged)
 
     QML_ELEMENT
@@ -182,7 +217,10 @@ public:
 
     Q_INVOKABLE QVariantList availableViewModes() const;
     ViewMode viewMode() const;
+    auto isPracticeVideo() const -> bool;
     void setViewMode(ViewMode v);
+    auto viewModeCode() const -> int;
+    void setViewModeCode(int code);
 
     Q_INVOKABLE QList<int> availableSampleRates() const;
     int sampleRate() const;
@@ -260,6 +298,8 @@ signals:
 
     void videoResolutionChanged(const QString& resolution);
     void viewModeChanged(ViewMode v);
+    void viewModeCodeChanged();
+    void isPracticeVideoChanged();
 
     void availableSampleRatesChanged();
     void sampleRateChanged(int sampleRate);
