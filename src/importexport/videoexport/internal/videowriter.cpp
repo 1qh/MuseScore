@@ -22,10 +22,16 @@
 #include "videowriter.h"
 
 #include <cmath>
+#include <cstdio>
 #include <map>
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
+#include <QProcess>
 #include <QThread>
 #ifdef MUE_VIDEOEXPORT_PRACTICE
 #include <QQmlContext>
@@ -255,6 +261,59 @@ VideoWriter::Config VideoWriter::makeConfig() const
     return cfg;
 }
 
+static muse::Ret practiceVocalRefusal(const std::string& message)
+{
+    std::fprintf(stderr, "Vocal mix refused: %s\n", message.c_str());
+    return muse::Ret(static_cast<int>(muse::Ret::Code::BadData), message);
+}
+
+static muse::Ret practiceVocalConfiguration(const muse::io::path_t& outputPath, QString& vocal, double& gain)
+{
+    QFile file(qEnvironmentVariable("MUSE_VOCAL_MIXES"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return practiceVocalRefusal("Cannot open vocal mix configuration: " + file.fileName().toStdString());
+    }
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    const QJsonValue entry = document.object().value(QString::fromStdString(outputPath.toStdString()));
+    if (error.error != QJsonParseError::NoError || !document.isObject() || !entry.isObject()) {
+        return practiceVocalRefusal("Vocal mix entry missing or invalid: " + outputPath.toStdString());
+    }
+    const QJsonObject mix = entry.toObject();
+    vocal = mix.value("file").toString();
+    gain = mix.value("gain_db").toDouble();
+    if (vocal.isEmpty() || !QFileInfo(vocal).isFile() || !mix.value("gain_db").isDouble() || !std::isfinite(gain)) {
+        return practiceVocalRefusal("Vocal file and finite gain are required: " + vocal.toStdString());
+    }
+    return muse::make_ok();
+}
+
+static muse::Ret mixPracticeVocal(const muse::io::path_t& playbackPath,
+                                  const muse::io::path_t& mixedPath, double countInSec, const muse::io::path_t& outputPath)
+{
+    QString vocal;
+    double gain;
+    const muse::Ret valid = practiceVocalConfiguration(outputPath, vocal, gain);
+    if (!valid) {
+        return valid;
+    }
+    const QString filter = QString("[1:a]adelay=%1:all=1,volume=%2dB[v];[0:a][v]amix=inputs=2:duration=first:normalize=0[a]")
+                           .arg(qRound64(countInSec * 1000)).arg(gain, 0, 'f', 6);
+    QProcess mixer;
+    mixer.start("/opt/homebrew/bin/ffmpeg", { "-v", "error", "-y", "-i", QString::fromStdString(playbackPath.toStdString()),
+                                              "-i", vocal, "-filter_complex", filter, "-map", "[a]", "-c:a", "aac", "-b:a", "320k",
+                                              QString::fromStdString(mixedPath.toStdString()) });
+    if (!mixer.waitForStarted(10000) || !mixer.waitForFinished(300000)
+        || mixer.exitStatus() != QProcess::NormalExit || mixer.exitCode() != 0) {
+        LOGE() << "Vocal mixer failed: " << mixer.readAllStandardError().toStdString();
+        mixer.kill();
+        mixer.waitForFinished(10000);
+        return muse::Ret(static_cast<int>(muse::Ret::Code::UnknownError), "Vocal mixer failed; see stderr");
+    }
+    LOGI() << "Vocal mixed: " << vocal.toStdString() << "; gain " << gain << "; count-in " << countInSec;
+    return muse::make_ok();
+}
+
 muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& device, Config config)
 {
 #ifndef MUE_VIDEOEXPORT_PRACTICE
@@ -263,6 +322,16 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     (void)config;
     return muse::Ret(static_cast<int>(muse::Ret::Code::NotSupported), "Practice video requires the notation scene QML module");
 #else
+    const muse::io::path_t outputPath(device.meta("file_path"));
+    const bool withVocal = qEnvironmentVariableIsSet("MUSE_VOCAL_MIXES");
+    if (withVocal) {
+        QString vocal;
+        double gain;
+        const muse::Ret valid = practiceVocalConfiguration(outputPath, vocal, gain);
+        if (!valid) {
+            return valid;
+        }
+    }
     if (QThread::currentThread() != QCoreApplication::instance()->thread()) {
         return muse::Ret(static_cast<int>(muse::Ret::Code::NotSupported), "Practice video must run on the GUI thread");
     }
@@ -303,14 +372,15 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     DEFER {
         playback->setExportCountIn(false);
     };
-    const muse::io::path_t outputPath(device.meta("file_path"));
     const muse::io::path_t audioPath = outputPath + ".tmp_audio.aac";
+    const muse::io::path_t vocalMixPath = outputPath + ".tmp_vocal.aac";
     DEFER {
         if (m_audioWriter) {
             m_audioWriter->progress()->finished().disconnect(this);
             m_audioWriter = nullptr;
         }
         muse::io::File::remove(audioPath);
+        muse::io::File::remove(vocalMixPath);
     };
     m_audioCompleted = false;
     m_audioRet = muse::Ret();
@@ -325,6 +395,12 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     }
     if (!m_audioRet) {
         return m_audioRet;
+    }
+    if (withVocal) {
+        const muse::Ret mixed = mixPracticeVocal(audioPath, vocalMixPath, countInSec, outputPath);
+        if (!mixed) {
+            return mixed;
+        }
     }
     auto encoder = videoEncodeResolver()->currentVideoEncoder();
     if (!encoder) {
@@ -348,7 +424,7 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     muse::Ret result = generatePracticeFrames(encoder, notation, config, countInSec);
     encoder->finishEncode();
     device.close();
-    if (result && !encoder->addAudio(audioPath)) {
+    if (result && !encoder->addAudio(withVocal ? vocalMixPath : audioPath)) {
         result = make_ret(muse::Ret::Code::UnknownError);
     }
     m_progress.finish(result);
