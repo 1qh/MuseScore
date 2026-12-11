@@ -45,3 +45,7 @@ qt_add_resources(iex_videoexport iex_videoexport_resources
         internal/resources/video_made_with.mp4
         internal/resources/MuseSans-Medium.ttf
 )
+
+if(MUSE_ENABLE_UNIT_TESTS)
+    add_subdirectory(tests)
+endif()

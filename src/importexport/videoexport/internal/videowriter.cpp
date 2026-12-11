@@ -19,18 +19,62 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "notation/inotationelements.h"
+#include <memory>
+#include "io/iodevice.h"
+#include "audio/common/audiotypes.h"
+#include <QImage>
+#include "notation/inotationpainting.h"
+#include "draw/painter.h"
+#include "engraving/dom/score.h"
+#include "engraving/dom/measure.h"
+#include "engraving/dom/engravingitem.h"
+#include <vector>
+#include "thirdparty/kors_logger/src/logstream.h"
+#include <QList>
+#include <QtNumeric>
+#include <QJsonValue>
+#include <QByteArray>
+#include <QtEnvironmentVariables>
+#include <QString>
+#include <iostream>
+#include <string>
 #include "videowriter.h"
+#include "practicevideoconstants.h"
+#include "videoexporttypes.h"
+#include "engraving/types/types.h"
+#include "engraving/dom/mscore.h"
+#include "midi/miditypes.h"
+#include "ui/uitypes.h"
+#include "modularity/ioc.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <map>
+#include <optional>
+#include <utility>
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QIODevice>
 #include <QPainter>
+#include <QProcess>
+#include <QRectF>
 #include <QThread>
+#include <Qt>
+#include <QVariant>
 #include "iapplication.h"
 #ifdef MUE_VIDEOEXPORT_PRACTICE
 #include <QQmlContext>
 #include <QQmlEngine>
+#include "draw/types/geometry.h"
+#include "notation/inotationplayback.h"
 #include "notationscene/inotationsceneconfiguration.h"
 #include "notationscene/qml/MuseScore/NotationScene/pianokeyboard/pianokeyboardview.h"
 #endif
@@ -43,6 +87,7 @@
 #include "engraving/dom/repeatlist.h"
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/system.h"
+#include "engraving/style/styledef.h"
 
 #include "notation/imasternotation.h"
 #include "notation/notationtypes.h"
@@ -249,10 +294,10 @@ VideoWriter::Config VideoWriter::makeConfig() const
 
     cfg.viewMode = configuration()->viewMode();
     if (cfg.viewMode == ViewMode::Practice) {
-        cfg.width = 3840;
-        cfg.height = 2160;
-        cfg.fps = 30;
-        cfg.bitrate = 40000000;
+        cfg.width = practice::WIDTH;
+        cfg.height = practice::HEIGHT;
+        cfg.fps = practice::FPS;
+        cfg.bitrate = practice::BITRATE;
         cfg.leadingSec = 0;
         cfg.trailingSec = 2;
     }
@@ -260,7 +305,177 @@ VideoWriter::Config VideoWriter::makeConfig() const
     return cfg;
 }
 
-muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& device, Config config)
+#ifdef MUE_VIDEOEXPORT_PRACTICE
+namespace {
+constexpr int MIXER_START_TIMEOUT_MS = 10000;
+constexpr int MIXER_FINISH_TIMEOUT_MS = 300000;
+constexpr double MILLISECONDS_PER_SECOND = 1000.0;
+
+auto practiceVocalRefusal(const std::string& message) -> muse::Ret
+{
+    std::cerr << "Vocal mix refused: " << message << '\n';
+    return muse::Ret(static_cast<int>(muse::Ret::Code::BadData), message);
+}
+
+auto practiceVocalConfiguration(const muse::io::path_t& outputPath, QString& vocal, double& gain) -> muse::Ret
+{
+    QFile file(qEnvironmentVariable("MUSE_VOCAL_MIXES"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return practiceVocalRefusal("Cannot open vocal mix configuration: " + file.fileName().toStdString());
+    }
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    const QJsonValue entry = document.object().value(QString::fromStdString(outputPath.toStdString()));
+    if (error.error != QJsonParseError::NoError || !document.isObject() || !entry.isObject()) {
+        return practiceVocalRefusal("Vocal mix entry missing or invalid: " + outputPath.toStdString());
+    }
+    const QJsonObject mix = entry.toObject();
+    vocal = mix.value("file").toString();
+    gain = mix.value("gain_db").toDouble();
+    if (vocal.isEmpty() || !QFileInfo(vocal).isFile() || !mix.value("gain_db").isDouble() || !std::isfinite(gain)) {
+        return practiceVocalRefusal("Vocal file and finite gain are required: " + vocal.toStdString());
+    }
+    return muse::make_ok();
+}
+
+auto mixPracticeVocal(const muse::io::path_t& playbackPath,
+                      const muse::io::path_t& mixedPath, double countInSec, const muse::io::path_t& outputPath) -> muse::Ret
+{
+    QString vocal;
+    double gain = 0.0;
+    if (muse::Ret valid = practiceVocalConfiguration(outputPath, vocal, gain); !valid) {
+        return valid;
+    }
+    const QString filter = QString("[1:a]adelay=%1:all=1,volume=%2dB[v];[0:a][v]amix=inputs=2:duration=first:normalize=0[a]")
+                           .arg(qRound64(countInSec * MILLISECONDS_PER_SECOND)).arg(gain, 0, 'f', 6);
+    QProcess mixer;
+    mixer.start("/opt/homebrew/bin/ffmpeg", { "-v", "error", "-y", "-i", QString::fromStdString(playbackPath.toStdString()),
+                                              "-i", vocal, "-filter_complex", filter, "-map", "[a]", "-c:a", "aac", "-b:a", "320k",
+                                              QString::fromStdString(mixedPath.toStdString()), });
+    if (!mixer.waitForStarted(MIXER_START_TIMEOUT_MS)
+        || (mixer.state() != QProcess::NotRunning && !mixer.waitForFinished(MIXER_FINISH_TIMEOUT_MS))
+        || mixer.exitStatus() != QProcess::NormalExit || mixer.exitCode() != 0) {
+        LOGE() << "Vocal mixer failed: " << mixer.errorString().toStdString() << "; " << mixer.readAllStandardError().toStdString();
+        mixer.kill();
+        if (mixer.state() != QProcess::NotRunning && !mixer.waitForFinished(MIXER_START_TIMEOUT_MS)
+            && mixer.state() != QProcess::NotRunning) {
+            LOGE() << "Vocal mixer did not stop within timeout";
+        }
+        return muse::Ret(static_cast<int>(muse::Ret::Code::UnknownError), "Vocal mixer failed; see stderr");
+    }
+    std::cerr << "Vocal mixed: " << vocal.toStdString() << "; gain " << gain << "; count-in " << countInSec << '\n';
+    return muse::make_ok();
+}
+}
+#endif
+
+#ifdef MUE_VIDEOEXPORT_PRACTICE
+namespace {
+namespace engraving = mu::engraving;
+constexpr double MILLIMETERS_PER_METER = 1000.0;
+constexpr double PRACTICE_MARGIN = 96.0;
+
+using PracticeSystemPosition = std::pair<const engraving::System*, std::uint64_t>;
+
+using PracticeSystemBounds = std::map<const engraving::System*, muse::RectF>;
+
+struct PracticeLayout
+{
+    std::vector<PracticeSystemPosition> positions;
+    PracticeSystemBounds bounds;
+};
+
+auto practiceSystemBounds(const engraving::System& system, double padding) -> muse::RectF
+{
+    muse::RectF rect = system.canvasBoundingRect();
+    auto* page = system.page();
+    for (const auto* item : page->items(page->ldata()->bbox())) {
+        if (item->visible() && item->findAncestor(engraving::ElementType::SYSTEM) == &system) {
+            rect = rect.united(item->canvasBoundingRect());
+        }
+    }
+    return rect.adjusted(-padding, -padding, padding, padding);
+}
+
+auto practiceLayout(engraving::Score& score, const engraving::RepeatList& repeats) -> PracticeLayout
+{
+    PracticeLayout layout;
+    for (const auto* repeat : repeats) {
+        for (const auto* measure : repeat->measureList()) {
+            const auto* displayedMeasure = score.tick2measureMM(measure->tick());
+            const auto* system = displayedMeasure != nullptr ? displayedMeasure->system() : nullptr;
+            if (system == nullptr || system->page() == nullptr) {
+                continue;
+            }
+            if (layout.positions.empty() || layout.positions.back().first != system) {
+                layout.positions.emplace_back(system, static_cast<tick_t>(repeat->utick + measure->tick().ticks() - repeat->tick));
+            }
+            const auto bound = layout.bounds.try_emplace(system);
+            if (bound.second) {
+                const double padding = score.style().spatium() * 4;
+                bound.first->second = practiceSystemBounds(*system, padding);
+            }
+        }
+    }
+    return layout;
+}
+
+void paintPracticeSystem(Painter& painter, const engraving::System* system, const INotationPtr& notation,
+                         const PracticeSystemBounds& bounds, const QRectF& sheetArea, int slot,
+                         PlaybackCursor& cursor, double scale)
+{
+    if (system == nullptr) {
+        return;
+    }
+    const auto& rect = bounds.at(system);
+    const double slotHeight = sheetArea.height() / 2;
+    painter.save();
+    painter.translate((sheetArea.width() - (rect.width() * scale)) / 2,
+                      sheetArea.y() + (slot * slotHeight) + ((slotHeight - (rect.height() * scale)) / 2));
+    painter.scale(scale, scale);
+    painter.translate(-rect.topLeft());
+    painter.setClipRect(rect);
+    notation->painting()->paintSystem(&painter, system);
+    if (slot == 0) {
+        cursor.paint(&painter);
+    }
+    painter.restore();
+}
+
+auto paintPracticeFrame(const INotationPtr& notation, const INotationPlaybackPtr& playback,
+                        const engraving::InstrumentTrackIdSet& audibleTracks, const engraving::RepeatList& repeats,
+                        const PracticeLayout& layout, double slotHeight, PianoKeyboardView& keyboard, PlaybackCursor& cursor,
+                        Painter& painter, QPainter& canvas, const QImage& frame, std::size_t& position, double time) -> muse::Ret
+{
+    const bool countingIn = time < 0;
+    const tick_t playedTick = countingIn ? 0
+                              : std::min(playback->secToPlayedTick(time), static_cast<tick_t>(repeats.ticks() - 1));
+    while (position + 1 < layout.positions.size() && playedTick >= layout.positions.at(position + 1).second) {
+        ++position;
+    }
+    const auto* first = layout.positions.at(position).first;
+    const auto* next = position + 1 < layout.positions.size() ? layout.positions.at(position + 1).first : nullptr;
+    const auto& firstRect = layout.bounds.at(first);
+    const auto nextRect = next != nullptr ? layout.bounds.at(next) : firstRect;
+    const QRectF sheetArea(0, keyboard.height(), frame.width(), slotHeight * 2);
+    const double scale = std::min((sheetArea.width() - PRACTICE_MARGIN) / std::max(firstRect.width(), nextRect.width()),
+                                  ((sheetArea.height() / 2) - PRACTICE_MARGIN) / std::max(firstRect.height(), nextRect.height()));
+    if (!std::isfinite(scale) || scale <= 0) {
+        return make_ret(muse::Ret::Code::BadData);
+    }
+    canvas.fillRect(frame.rect(), Qt::black);
+    keyboard.paintPlayback(&canvas, playback, audibleTracks,
+                           countingIn ? std::nullopt : std::optional<muse::audio::secs_t>(time));
+    cursor.setVisible(!countingIn);
+    cursor.move(static_cast<tick_t>(repeats.utick2tick(static_cast<int>(playedTick))));
+    paintPracticeSystem(painter, first, notation, layout.bounds, sheetArea, 0, cursor, scale);
+    paintPracticeSystem(painter, next, notation, layout.bounds, sheetArea, 1, cursor, scale);
+    return muse::make_ok();
+}
+}
+#endif
+
+auto VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& device, Config config) -> muse::Ret
 {
 #ifndef MUE_VIDEOEXPORT_PRACTICE
     (void)notation;
@@ -268,6 +483,16 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     (void)config;
     return muse::Ret(static_cast<int>(muse::Ret::Code::NotSupported), "Practice video requires the notation scene QML module");
 #else
+    const muse::io::path_t outputPath(device.meta("file_path"));
+    const bool withVocal = qEnvironmentVariableIsSet("MUSE_VOCAL_MIXES");
+    if (withVocal) {
+        QString vocal;
+        double gain = 0.0;
+        muse::Ret valid = practiceVocalConfiguration(outputPath, vocal, gain);
+        if (!valid) {
+            return valid;
+        }
+    }
     if (QThread::currentThread() != QCoreApplication::instance()->thread()) {
         return muse::Ret(static_cast<int>(muse::Ret::Code::NotSupported), "Practice video must run on the GUI thread");
     }
@@ -278,7 +503,7 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     m_isCompleted = true;
     m_audioCompleted = true;
     muse::settings()->beginTransaction(false);
-    DEFER {
+    DEFER->void {
         muse::settings()->rollbackTransaction(false);
     };
     uiConfiguration()->setCurrentTheme(muse::ui::HIGH_CONTRAST_BLACK_THEME_CODE);
@@ -293,30 +518,36 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     if (!restoreData) {
         return make_ret(muse::Ret::Code::BadData);
     }
-    DEFER {
+    DEFER->void {
         restoreScore(notation, *restoreData);
     };
-    auto playback = notation->masterNotation()->playback();
-    double countInSec = playback->setExportCountIn(true);
+    const auto playback = notation->masterNotation()->playback();
+    const double countInSec = playback->setExportCountIn(true);
     if (countInSec <= 0) {
         return muse::Ret(static_cast<int>(muse::Ret::Code::BadData), "Cannot generate practice count-in");
     }
-    DEFER {
+    DEFER->void {
         playback->setExportCountIn(false);
     };
-    const muse::io::path_t outputPath(device.meta("file_path"));
     const muse::io::path_t audioPath = outputPath + ".tmp_audio.aac";
-    DEFER {
+    const muse::io::path_t vocalMixPath = outputPath + ".tmp_vocal.aac";
+    DEFER->void {
         if (m_audioWriter) {
             m_audioWriter->progress()->finished().disconnect(this);
             m_audioWriter = nullptr;
         }
         muse::io::File::remove(audioPath);
+        muse::io::File::remove(vocalMixPath);
     };
     m_audioCompleted = false;
     m_audioRet = muse::Ret();
     startAudioExport(notation, audioPath, config);
+    const QDeadlineTimer audioDeadline(MIXER_FINISH_TIMEOUT_MS);
     while (!m_audioCompleted) {
+        if (audioDeadline.hasExpired()) {
+            abort();
+            return muse::Ret(static_cast<int>(muse::Ret::Code::UnknownError), "Practice audio export exceeded its five-minute deadline");
+        }
         application()->processEvents();
         QThread::yieldCurrentThread();
     }
@@ -327,19 +558,25 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     if (!m_audioRet) {
         return m_audioRet;
     }
+    if (withVocal) {
+        muse::Ret mixed = mixPracticeVocal(audioPath, vocalMixPath, countInSec, outputPath);
+        if (!mixed) {
+            return mixed;
+        }
+    }
     auto encoder = videoEncodeResolver()->currentVideoEncoder();
     if (!encoder) {
         return make_ret(muse::Ret::Code::NotSupported);
     }
     muse::media::IVideoEncoder::Options encoderOptions;
     encoderOptions.format = "mp4";
-    encoderOptions.width = config.width;
-    encoderOptions.height = config.height;
-    encoderOptions.fps = config.fps;
-    encoderOptions.gop = config.fps / 2;
-    encoderOptions.bitrate = config.bitrate;
+    encoderOptions.width = static_cast<unsigned int>(config.width);
+    encoderOptions.height = static_cast<unsigned int>(config.height);
+    encoderOptions.fps = static_cast<unsigned int>(config.fps);
+    encoderOptions.gop = static_cast<unsigned int>(config.fps / 2);
+    encoderOptions.bitrate = static_cast<unsigned int>(config.bitrate);
     encoderOptions.hevcVideoToolbox = true;
-    DEFER {
+    DEFER->void {
         encoder->close();
     };
     if (!encoder->open(outputPath, encoderOptions)) {
@@ -349,7 +586,7 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
     muse::Ret result = generatePracticeFrames(encoder, notation, config, countInSec);
     encoder->finishEncode();
     device.close();
-    if (result && !encoder->addAudio(audioPath)) {
+    if (result && !encoder->addAudio(withVocal ? vocalMixPath : audioPath)) {
         result = make_ret(muse::Ret::Code::UnknownError);
     }
     m_progress.finish(result);
@@ -357,8 +594,8 @@ muse::Ret VideoWriter::writePractice(INotationPtr notation, muse::io::IODevice& 
 #endif
 }
 
-muse::Ret VideoWriter::generatePracticeFrames(muse::media::IVideoEncoderPtr encoder, INotationPtr notation,
-                                              const Config& config, double countInSec)
+auto VideoWriter::generatePracticeFrames(const muse::media::IVideoEncoderPtr& encoder, const INotationPtr& notation,
+                                         const Config& config, double countInSec) -> muse::Ret
 {
 #ifndef MUE_VIDEOEXPORT_PRACTICE
     (void)encoder;
@@ -377,115 +614,52 @@ muse::Ret VideoWriter::generatePracticeFrames(muse::media::IVideoEncoderPtr enco
     keyboard.setWidth(config.width);
     keyboard.init();
     keyboard.setHeight(std::ceil(keyboard.fittedHeight()));
-    auto score = notation->elements()->msScore();
-    auto playback = notation->masterNotation()->playback();
+    auto* score = notation->elements()->msScore();
+    const auto playback = notation->masterNotation()->playback();
     const auto& repeats = notation->masterNotation()->masterScore()->repeatList(notationConfiguration()->isPlayRepeatsEnabled());
-    struct SystemPosition {
-        tick_t playedTick;
-        const engraving::System* system;
-    };
-    std::vector<SystemPosition> positions;
-    std::map<const engraving::System*, muse::RectF> bounds;
-    for (const auto* repeat : repeats) {
-        for (const auto* measure : repeat->measureList()) {
-            const auto* displayedMeasure = score->tick2measureMM(measure->tick());
-            const auto* system = displayedMeasure ? displayedMeasure->system() : nullptr;
-            if (!system || !system->page()) {
-                continue;
-            }
-            if (positions.empty() || positions.back().system != system) {
-                positions.push_back({ static_cast<tick_t>(repeat->utick + measure->tick().ticks() - repeat->tick), system });
-            }
-            if (bounds.find(system) != bounds.end()) {
-                continue;
-            }
-            muse::RectF rect = system->canvasBoundingRect();
-            auto* page = system->page();
-            for (const auto* item : page->items(page->ldata()->bbox())) {
-                if (item->visible() && item->findAncestor(engraving::ElementType::SYSTEM) == system) {
-                    rect = rect.united(item->canvasBoundingRect());
-                }
-            }
-            double padding = score->style().spatium() * 4;
-            bounds.emplace(system, rect.adjusted(-padding, -padding, padding, padding));
-        }
-    }
-    if (positions.empty() || repeats.ticks() <= 0 || keyboard.height() >= config.height) {
+    const PracticeLayout layout = practiceLayout(*score, repeats);
+    if (layout.positions.empty() || repeats.ticks() <= 0 || keyboard.height() >= config.height) {
         return make_ret(muse::Ret::Code::BadData);
     }
     QImage frame(config.width, config.height, QImage::Format_RGB32);
     if (frame.isNull()) {
         return make_ret(muse::Ret::Code::InternalError);
     }
-    frame.setDotsPerMeterX(std::lrint(engraving::DPI * 1000 / engraving::INCH));
-    frame.setDotsPerMeterY(std::lrint(engraving::DPI * 1000 / engraving::INCH));
-    QPainter qp(&frame);
-    if (!qp.isActive()) {
+    frame.setDotsPerMeterX(static_cast<int>(std::lrint(engraving::DPI * MILLIMETERS_PER_METER / engraving::INCH)));
+    frame.setDotsPerMeterY(static_cast<int>(std::lrint(engraving::DPI * MILLIMETERS_PER_METER / engraving::INCH)));
+    QPainter canvas(&frame);
+    if (!canvas.isActive()) {
         return make_ret(muse::Ret::Code::InternalError);
     }
-    qp.setRenderHint(QPainter::Antialiasing);
-    qp.setRenderHint(QPainter::TextAntialiasing);
-    Painter painter(&qp, "practice_video");
+    canvas.setRenderHint(QPainter::Antialiasing);
+    canvas.setRenderHint(QPainter::TextAntialiasing);
+    Painter painter(&canvas, "practice_video");
     PlaybackCursor cursor(iocContext());
     cursor.setNotation(notation);
-    auto previousNotation = globalContext()->currentNotation();
+    const auto previousNotation = globalContext()->currentNotation();
     playbackController()->setNotation(notation);
     const auto audibleTracks = playbackController()->audibleInstrumentTrackIds();
-    DEFER {
+    DEFER->void {
         playbackController()->setNotation(previousNotation);
     };
     const double duration = playback->totalPlayTime();
     const int songFrames = static_cast<int>(std::ceil((countInSec + duration) * config.fps));
-    const int trailingFrames = static_cast<int>(config.trailingSec * config.fps);
+    const int trailingFrames = static_cast<int>(config.trailingSec * static_cast<float>(config.fps));
     const int totalFrames = songFrames + trailingFrames;
     size_t position = 0;
     const double slotHeight = (config.height - keyboard.height()) / 2;
-    for (int f = 0; f < totalFrames; ++f) {
+    for (int frameIndex = 0; frameIndex < totalFrames; ++frameIndex) {
         if (m_abort) {
             return make_ret(muse::Ret::Code::Cancel);
         }
-        m_progress.progress(f, totalFrames);
-        if (f < songFrames) {
-            const double time = static_cast<double>(f) / config.fps - countInSec;
-            const bool countingIn = time < 0;
-            const tick_t playedTick = countingIn ? 0
-                                      : std::min(playback->secToPlayedTick(time), static_cast<tick_t>(repeats.ticks() - 1));
-            while (position + 1 < positions.size() && playedTick >= positions[position + 1].playedTick) {
-                ++position;
+        m_progress.progress(frameIndex, totalFrames);
+        if (frameIndex < songFrames) {
+            const double time = (static_cast<double>(frameIndex) / config.fps) - countInSec;
+            muse::Ret painted = paintPracticeFrame(notation, playback, audibleTracks, repeats, layout, slotHeight,
+                                                   keyboard, cursor, painter, canvas, frame, position, time);
+            if (!painted) {
+                return painted;
             }
-            const auto* first = positions[position].system;
-            const auto* next = position + 1 < positions.size() ? positions[position + 1].system : nullptr;
-            const auto& firstRect = bounds.at(first);
-            const auto nextRect = next ? bounds.at(next) : firstRect;
-            const double scale = std::min((config.width - 96.0) / std::max(firstRect.width(), nextRect.width()),
-                                          (slotHeight - 96.0) / std::max(firstRect.height(), nextRect.height()));
-            if (!std::isfinite(scale) || scale <= 0) {
-                return make_ret(muse::Ret::Code::BadData);
-            }
-            qp.fillRect(frame.rect(), Qt::black);
-            keyboard.paintPlayback(&qp, playback, audibleTracks,
-                                   countingIn ? std::nullopt : std::optional<muse::audio::secs_t>(time));
-            cursor.setVisible(!countingIn);
-            cursor.move(repeats.utick2tick(playedTick));
-            const auto paintSystem = [&](const engraving::System* system, int slot) {
-                if (!system) {
-                    return;
-                }
-                const auto& rect = bounds.at(system);
-                painter.save();
-                painter.translate((config.width - rect.width() * scale) / 2,
-                                  keyboard.height() + slot * slotHeight + (slotHeight - rect.height() * scale) / 2);
-                painter.scale(scale, scale);
-                painter.translate(-rect.topLeft());
-                painter.setClipRect(rect);
-                notation->painting()->paintSystem(&painter, system);
-                if (slot == 0) {
-                    cursor.paint(&painter);
-                }
-                painter.restore();
-            };
-            paintSystem(first, 0);
-            paintSystem(next, 1);
         }
         if (!encoder->encodeImage(frame)) {
             return make_ret(muse::Ret::Code::UnknownError);
@@ -527,9 +701,9 @@ void VideoWriter::startAudioExport(INotationPtr notation, const muse::io::path_t
     audioDevice.setMeta("file_path", audioPath.toStdString());
     audioDevice.open(muse::io::IODevice::WriteOnly);
 
-    muse::Ret ret = m_audioWriter->write(notation, audioDevice, audioOpts);
-    if (cfg.viewMode == ViewMode::Practice && ret.valid() && !ret && !m_audioCompleted) {
-        m_audioRet = ret;
+    muse::Ret ret = m_audioWriter->write(std::move(notation), audioDevice, audioOpts);
+    if (ret.valid() && !ret && !m_audioCompleted) {
+        m_audioRet = std::move(ret);
         m_audioCompleted = true;
     }
 }
