@@ -141,16 +141,31 @@ Item {
                 }
             }
 
+            // load() skips empty subitems, so built items are walked by their own index; a changed shape rebuilds
             function update() {
+                let built = 0
                 for (var i in subitems) {
                     let item = subitems[i]
+                    if (!Boolean(item)) {
+                        continue
+                    }
+
                     let isMenu = Boolean(item.subitems) && item.subitems.length > 0
+                    let existing = items[built]
+                    if (!Boolean(existing) || isMenu !== Boolean(existing.subMenu)) {
+                        load()
+                        return
+                    }
 
                     if (isMenu) {
-                        root.setUpMenu(items[i].subMenu, item)
+                        root.setUpMenu(existing.subMenu, item)
                     } else {
-                        root.setUpMenuItem(items[i], item)
+                        root.setUpMenuItem(existing, item)
                     }
+                    built++
+                }
+                if (built !== items.length) {
+                    load()
                 }
             }
 
